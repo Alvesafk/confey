@@ -14,7 +14,7 @@ pub mod wire;
 pub use client::Client;
 pub use identity::{Identity, PublicKey};
 pub use listener::{DEFAULT_TIMEOUT, Event, Handled, Listener};
-pub use pairing::PairingToken;
+pub use pairing::{PairingInvite, PairingToken};
 pub use server::Server;
 pub use session::{PendingInitiator, Session, accept, initiate};
 
@@ -28,6 +28,8 @@ pub enum Error {
     InvalidKey,
     #[error("invalid pairing token")]
     InvalidToken,
+    #[error("invalid pairing invite")]
+    InvalidInvite,
     #[error("no randomness available")]
     Random,
     #[error("malformed datagram")]

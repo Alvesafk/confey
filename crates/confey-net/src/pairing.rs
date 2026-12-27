@@ -3,8 +3,12 @@
 //! One-time secret that authorises a new phone to pair.
 
 use core::fmt;
+use std::net::SocketAddr;
 
 use crate::Error;
+use crate::identity::PublicKey;
+
+const INVITE_PREFIX: &str = "confey://pair?";
 
 pub const TOKEN_LEN: usize = 32;
 
@@ -46,6 +50,49 @@ impl fmt::Debug for PairingToken {
     }
 }
 
+/// Everything a phone needs to pair, carried by the QR code shown on the PC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingInvite {
+    pub host: PublicKey,
+    pub token: PairingToken,
+    /// Addresses the host listens on, so the phone can connect without mDNS.
+    pub addrs: Vec<SocketAddr>,
+}
+
+impl PairingInvite {
+    pub fn to_uri(&self) -> String {
+        let mut uri = format!(
+            "{INVITE_PREFIX}k={}&t={}",
+            self.host.to_hex(),
+            self.token.to_hex()
+        );
+        for addr in &self.addrs {
+            uri.push_str(&format!("&a={addr}"));
+        }
+        uri
+    }
+
+    pub fn from_uri(uri: &str) -> Result<Self, Error> {
+        let query = uri
+            .strip_prefix(INVITE_PREFIX)
+            .ok_or(Error::InvalidInvite)?;
+        let (mut host, mut token, mut addrs) = (None, None, Vec::new());
+        for pair in query.split('&') {
+            match pair.split_once('=') {
+                Some(("k", value)) => host = Some(PublicKey::from_hex(value)?),
+                Some(("t", value)) => token = Some(PairingToken::from_hex(value)?),
+                Some(("a", value)) => addrs.push(value.parse().map_err(|_| Error::InvalidInvite)?),
+                _ => return Err(Error::InvalidInvite),
+            }
+        }
+        Ok(Self {
+            host: host.ok_or(Error::InvalidInvite)?,
+            token: token.ok_or(Error::InvalidInvite)?,
+            addrs,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +121,46 @@ mod tests {
     fn debug_hides_the_secret() {
         let token = PairingToken::generate().unwrap();
         assert!(!format!("{token:?}").contains(&token.to_hex()));
+    }
+
+    fn sample_invite() -> PairingInvite {
+        PairingInvite {
+            host: crate::Identity::generate().unwrap().public(),
+            token: PairingToken::generate().unwrap(),
+            addrs: vec![
+                "192.168.0.10:4000".parse().unwrap(),
+                "[fe80::1]:4000".parse().unwrap(),
+            ],
+        }
+    }
+
+    #[test]
+    fn invite_round_trips() {
+        let invite = sample_invite();
+        assert_eq!(PairingInvite::from_uri(&invite.to_uri()).unwrap(), invite);
+    }
+
+    #[test]
+    fn invite_without_addresses_round_trips() {
+        let invite = PairingInvite {
+            addrs: Vec::new(),
+            ..sample_invite()
+        };
+        assert_eq!(PairingInvite::from_uri(&invite.to_uri()).unwrap(), invite);
+    }
+
+    #[test]
+    fn invite_rejects_bad_input() {
+        let uri = sample_invite().to_uri();
+        assert!(PairingInvite::from_uri("https://example.com").is_err());
+        assert!(PairingInvite::from_uri("confey://pair?").is_err());
+        assert!(PairingInvite::from_uri(&uri.replace("&t=", "&x=")).is_err());
+        assert!(PairingInvite::from_uri(&format!("{uri}&a=not-an-address")).is_err());
+        let without_token = uri
+            .split('&')
+            .filter(|part| !part.starts_with("t="))
+            .collect::<Vec<_>>()
+            .join("&");
+        assert!(PairingInvite::from_uri(&without_token).is_err());
     }
 }
