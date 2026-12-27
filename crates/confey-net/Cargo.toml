@@ -1,0 +1,12 @@
+[package]
+name = "confey-net"
+description = "Encrypted transport and sessions for confey"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+snow = "0.10.2"
+thiserror = "2"
+
