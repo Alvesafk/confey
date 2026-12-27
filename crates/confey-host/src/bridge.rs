@@ -39,6 +39,7 @@ impl<B: InputBackend> Bridge<B> {
                 Ok(())
             }
             Event::Data(bytes) => self.apply(&bytes),
+            Event::Disconnected if !self.plugged_in => Ok(()),
             Event::Disconnected => {
                 // Release everything first: the phone may have vanished with buttons held.
                 let released = self.backend.submit(&PadState::default());
@@ -159,6 +160,13 @@ mod tests {
             Some(&PadState::default())
         );
         assert!(!bridge.backend().plugged);
+    }
+
+    #[test]
+    fn disconnect_without_a_connection_does_nothing() {
+        let mut bridge = Bridge::new(Recorder::default());
+        bridge.handle(Event::Disconnected).unwrap();
+        assert!(bridge.backend().submitted.is_empty());
     }
 
     #[test]
