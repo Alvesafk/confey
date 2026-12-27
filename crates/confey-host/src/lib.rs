@@ -4,6 +4,7 @@
 
 pub mod backend;
 pub mod bridge;
+pub mod logging;
 pub mod service;
 pub mod store;
 #[cfg(windows)]
