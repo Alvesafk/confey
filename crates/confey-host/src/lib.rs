@@ -4,6 +4,8 @@
 
 pub mod backend;
 pub mod bridge;
+#[cfg(windows)]
+pub mod vigem;
 
 pub use backend::{BackendError, InputBackend};
 pub use bridge::Bridge;

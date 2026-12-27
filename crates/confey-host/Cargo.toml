@@ -11,3 +11,6 @@ publish.workspace = true
 confey-net = { path = "../confey-net" }
 confey-proto = { path = "../confey-proto" }
 thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+vigem-client = "0.1.4"
