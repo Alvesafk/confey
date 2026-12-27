@@ -1,0 +1,12 @@
+[package]
+name = "confey-probe"
+description = "Developer tool: synthetic phone and logging host for testing the confey link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+confey-net = { path = "../confey-net" }
+confey-proto = { path = "../confey-proto" }
+clap = { version = "4", features = ["derive"] }
