@@ -22,10 +22,18 @@ pub struct PendingInitiator {
 
 /// Starts a handshake towards a host whose public key is already known.
 /// Returns the pending state and the first message to send.
-pub fn initiate(local: &Identity, host: &PublicKey) -> Result<(PendingInitiator, Vec<u8>), Error> {
+///
+/// Both sides must use the same `prologue` or the handshake fails. Pairing
+/// puts its one-time token there; normal connections pass an empty slice.
+pub fn initiate(
+    local: &Identity,
+    host: &PublicKey,
+    prologue: &[u8],
+) -> Result<(PendingInitiator, Vec<u8>), Error> {
     let mut state = Builder::new(NOISE_PARAMS.parse()?)
         .local_private_key(local.private_bytes())?
         .remote_public_key(&host.0)?
+        .prologue(prologue)?
         .build_initiator()?;
     let mut message = vec![0; MAX_MESSAGE];
     let len = state.write_message(&[], &mut message)?;
@@ -44,9 +52,14 @@ impl PendingInitiator {
 /// Handles the first handshake message on the host. Returns the reply to
 /// send back and the session. The caller must check [`Session::peer`]
 /// against its list of paired devices before trusting the session.
-pub fn accept(local: &Identity, first_message: &[u8]) -> Result<(Vec<u8>, Session), Error> {
+pub fn accept(
+    local: &Identity,
+    first_message: &[u8],
+    prologue: &[u8],
+) -> Result<(Vec<u8>, Session), Error> {
     let mut state = Builder::new(NOISE_PARAMS.parse()?)
         .local_private_key(local.private_bytes())?
+        .prologue(prologue)?
         .build_responder()?;
     let mut payload = [0; MAX_MESSAGE];
     state.read_message(first_message, &mut payload)?;
@@ -118,8 +131,8 @@ mod tests {
     fn connected() -> (Session, Session, Identity, Identity) {
         let phone = Identity::generate().unwrap();
         let host = Identity::generate().unwrap();
-        let (pending, first) = initiate(&phone, &host.public()).unwrap();
-        let (reply, host_session) = accept(&host, &first).unwrap();
+        let (pending, first) = initiate(&phone, &host.public(), b"").unwrap();
+        let (reply, host_session) = accept(&host, &first, b"").unwrap();
         let phone_session = pending.finish(&reply).unwrap();
         (phone_session, host_session, phone, host)
     }
@@ -183,11 +196,22 @@ mod tests {
     }
 
     #[test]
+    fn handshake_requires_matching_prologue() {
+        let phone = Identity::generate().unwrap();
+        let host = Identity::generate().unwrap();
+        let (pending, first) = initiate(&phone, &host.public(), b"token-a").unwrap();
+        assert!(accept(&host, &first, b"token-b").is_err());
+        assert!(accept(&host, &first, b"").is_err());
+        let (reply, _) = accept(&host, &first, b"token-a").unwrap();
+        assert!(pending.finish(&reply).is_ok());
+    }
+
+    #[test]
     fn unrelated_key_cannot_complete_handshake() {
         let phone = Identity::generate().unwrap();
         let host = Identity::generate().unwrap();
         let wrong = Identity::generate().unwrap();
-        let (_, first) = initiate(&phone, &wrong.public()).unwrap();
-        assert!(accept(&host, &first).is_err());
+        let (_, first) = initiate(&phone, &wrong.public(), b"").unwrap();
+        assert!(accept(&host, &first, b"").is_err());
     }
 }

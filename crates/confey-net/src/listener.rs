@@ -92,7 +92,7 @@ impl Listener {
 
     fn handle_init(&mut self, from: SocketAddr, body: &[u8]) -> Handled {
         // Failed handshakes get no reply, so the host cannot be used to amplify traffic.
-        let Ok((reply, session)) = accept(&self.identity, body) else {
+        let Ok((reply, session)) = accept(&self.identity, body, b"") else {
             return Handled::default();
         };
         let peer = session.peer();
@@ -175,7 +175,7 @@ mod tests {
     }
 
     fn start(phone: &Identity, host: &Identity) -> (PendingInitiator, Vec<u8>) {
-        let (pending, first) = initiate(phone, &host.public()).unwrap();
+        let (pending, first) = initiate(phone, &host.public(), b"").unwrap();
         (pending, wire::frame(HANDSHAKE_INIT, &first))
     }
 

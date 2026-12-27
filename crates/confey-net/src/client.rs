@@ -35,7 +35,7 @@ impl Client {
 
         let mut buf = [0; MAX_DATAGRAM];
         for _ in 0..HANDSHAKE_ATTEMPTS {
-            let (pending, first) = initiate(identity, host)?;
+            let (pending, first) = initiate(identity, host, b"")?;
             socket.send(&wire::frame(HANDSHAKE_INIT, &first))?;
             let len = match socket.recv(&mut buf) {
                 Ok(len) => len,
