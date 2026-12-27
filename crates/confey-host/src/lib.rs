@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Host side of confey: applies phone input to a virtual gamepad.
+
+pub mod backend;
+pub mod bridge;
+
+pub use backend::{BackendError, InputBackend};
+pub use bridge::Bridge;

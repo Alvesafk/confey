@@ -1,0 +1,12 @@
+[package]
+name = "confey-host"
+description = "Windows host that turns phone input into a virtual Xbox 360 gamepad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+confey-net = { path = "../confey-net" }
+confey-proto = { path = "../confey-proto" }
+thiserror = "2"
