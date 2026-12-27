@@ -5,10 +5,12 @@
 //! Feed it received datagrams and the current time; it returns what to send
 //! back and what happened. One phone is connected at a time.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use crate::identity::{Identity, PublicKey};
+use crate::pairing::PairingToken;
 use crate::session::{Session, accept};
 use crate::wire::{self, DATA, HANDSHAKE_INIT, HANDSHAKE_REPLY};
 
@@ -25,6 +27,8 @@ pub enum Event {
     Disconnected,
     /// A handshake came from a device that is not paired.
     Rejected(PublicKey),
+    /// A new device presented the pairing token and is now paired. Persist its key.
+    Paired(PublicKey),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -45,9 +49,15 @@ struct Pending {
     addr: SocketAddr,
 }
 
+struct Pairing {
+    token: PairingToken,
+    expires: Instant,
+}
+
 pub struct Listener {
     identity: Identity,
-    is_paired: Box<dyn Fn(&PublicKey) -> bool + Send>,
+    paired: HashSet<PublicKey>,
+    pairing: Option<Pairing>,
     timeout: Duration,
     active: Option<Active>,
     pending: Option<Pending>,
@@ -56,21 +66,42 @@ pub struct Listener {
 impl Listener {
     pub fn new(
         identity: Identity,
-        is_paired: impl Fn(&PublicKey) -> bool + Send + 'static,
+        paired: impl IntoIterator<Item = PublicKey>,
         timeout: Duration,
     ) -> Self {
         Self {
             identity,
-            is_paired: Box::new(is_paired),
+            paired: paired.into_iter().collect(),
+            pairing: None,
             timeout,
             active: None,
             pending: None,
         }
     }
 
+    /// Lets a device that presents `token` pair, until `ttl` runs out. Replaces any earlier token.
+    pub fn start_pairing(&mut self, token: PairingToken, now: Instant, ttl: Duration) {
+        self.pairing = Some(Pairing {
+            token,
+            expires: now + ttl,
+        });
+    }
+
+    pub fn cancel_pairing(&mut self) {
+        self.pairing = None;
+    }
+
+    pub fn is_paired(&self, key: &PublicKey) -> bool {
+        self.paired.contains(key)
+    }
+
+    pub fn unpair(&mut self, key: &PublicKey) -> bool {
+        self.paired.remove(key)
+    }
+
     pub fn handle_datagram(&mut self, from: SocketAddr, datagram: &[u8], now: Instant) -> Handled {
         match datagram.split_first() {
-            Some((&HANDSHAKE_INIT, body)) => self.handle_init(from, body),
+            Some((&HANDSHAKE_INIT, body)) => self.handle_init(from, body, now),
             Some((&DATA, body)) => self.handle_data(from, body, now),
             _ => Handled::default(),
         }
@@ -90,27 +121,47 @@ impl Listener {
         }
     }
 
-    fn handle_init(&mut self, from: SocketAddr, body: &[u8]) -> Handled {
+    fn handle_init(&mut self, from: SocketAddr, body: &[u8], now: Instant) -> Handled {
         // Failed handshakes get no reply, so the host cannot be used to amplify traffic.
-        let Ok((reply, session)) = accept(&self.identity, body, b"") else {
+        if let Ok((reply, session)) = accept(&self.identity, body, b"") {
+            let peer = session.peer();
+            if !self.paired.contains(&peer) {
+                return Handled {
+                    reply: None,
+                    events: vec![Event::Rejected(peer)],
+                };
+            }
+            return self.stage(from, reply, session, Vec::new());
+        }
+        let Some(pairing) = self.pairing.take_if(|pairing| now <= pairing.expires) else {
             return Handled::default();
         };
+        let Ok((reply, session)) = accept(&self.identity, body, pairing.token.as_bytes()) else {
+            self.pairing = Some(pairing);
+            return Handled::default();
+        };
+        // The token is spent: one QR code pairs one phone.
         let peer = session.peer();
-        if !(self.is_paired)(&peer) {
-            return Handled {
-                reply: None,
-                events: vec![Event::Rejected(peer)],
-            };
-        }
-        // A replayed handshake must not replace a live connection, so the new
-        // session only takes over once it delivers a valid datagram.
+        self.paired.insert(peer);
+        self.stage(from, reply, session, vec![Event::Paired(peer)])
+    }
+
+    /// A replayed handshake must not replace a live connection, so the new
+    /// session only takes over once it delivers a valid datagram.
+    fn stage(
+        &mut self,
+        from: SocketAddr,
+        reply: Vec<u8>,
+        session: Session,
+        events: Vec<Event>,
+    ) -> Handled {
         self.pending = Some(Pending {
             session,
             addr: from,
         });
         Handled {
             reply: Some(wire::frame(HANDSHAKE_REPLY, &reply)),
-            events: Vec::new(),
+            events,
         }
     }
 
@@ -164,18 +215,18 @@ mod tests {
         session: Session,
     }
 
-    fn listener(paired: Option<PublicKey>) -> (Listener, Identity) {
+    fn host_pairing(paired: &[&Identity]) -> (Listener, Identity) {
         let host = Identity::generate().unwrap();
         let listener = Listener::new(
             host.clone(),
-            move |key| paired.is_none_or(|allowed| allowed == *key),
+            paired.iter().map(|phone| phone.public()),
             TIMEOUT,
         );
         (listener, host)
     }
 
-    fn start(phone: &Identity, host: &Identity) -> (PendingInitiator, Vec<u8>) {
-        let (pending, first) = initiate(phone, &host.public(), b"").unwrap();
+    fn start(phone: &Identity, host: &Identity, prologue: &[u8]) -> (PendingInitiator, Vec<u8>) {
+        let (pending, first) = initiate(phone, &host.public(), prologue).unwrap();
         (pending, wire::frame(HANDSHAKE_INIT, &first))
     }
 
@@ -190,9 +241,8 @@ mod tests {
         wire::frame(DATA, &phone.session.seal(payload).unwrap())
     }
 
-    fn connect(listener: &mut Listener, host: &Identity, now: Instant) -> Phone {
-        let phone_id = Identity::generate().unwrap();
-        let (pending, init) = start(&phone_id, host);
+    fn connect(listener: &mut Listener, phone: &Identity, host: &Identity, now: Instant) -> Phone {
+        let (pending, init) = start(phone, host, b"");
         let reply = listener
             .handle_datagram(addr(1000), &init, now)
             .reply
@@ -205,10 +255,10 @@ mod tests {
 
     #[test]
     fn connects_after_first_valid_datagram() {
-        let (mut listener, host) = listener(None);
         let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
         let now = Instant::now();
-        let (pending, init) = start(&phone_id, &host);
+        let (pending, init) = start(&phone_id, &host, b"");
 
         let handled = listener.handle_datagram(addr(1000), &init, now);
         assert!(
@@ -230,9 +280,10 @@ mod tests {
 
     #[test]
     fn delivers_later_datagrams_as_data() {
-        let (mut listener, host) = listener(None);
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
         let now = Instant::now();
-        let mut phone = connect(&mut listener, &host, now);
+        let mut phone = connect(&mut listener, &phone_id, &host, now);
         let packet = data(&mut phone, b"next");
         let handled = listener.handle_datagram(addr(1000), &packet, now);
         assert_eq!(handled.events, vec![Event::Data(b"next".to_vec())]);
@@ -240,10 +291,9 @@ mod tests {
 
     #[test]
     fn rejects_unpaired_device_without_reply() {
-        let allowed = Identity::generate().unwrap();
-        let (mut listener, host) = listener(Some(allowed.public()));
+        let (mut listener, host) = host_pairing(&[]);
         let intruder = Identity::generate().unwrap();
-        let (_, init) = start(&intruder, &host);
+        let (_, init) = start(&intruder, &host, b"");
         let handled = listener.handle_datagram(addr(1000), &init, Instant::now());
         assert_eq!(handled.reply, None);
         assert_eq!(handled.events, vec![Event::Rejected(intruder.public())]);
@@ -251,7 +301,7 @@ mod tests {
 
     #[test]
     fn ignores_garbage_and_wrong_host_handshakes() {
-        let (mut listener, _) = listener(None);
+        let (mut listener, _) = host_pairing(&[]);
         let now = Instant::now();
         assert_eq!(
             listener.handle_datagram(addr(1), &[], now),
@@ -266,7 +316,7 @@ mod tests {
             Handled::default()
         );
         let other_host = Identity::generate().unwrap();
-        let (_, init) = start(&Identity::generate().unwrap(), &other_host);
+        let (_, init) = start(&Identity::generate().unwrap(), &other_host, b"");
         assert_eq!(
             listener.handle_datagram(addr(1), &init, now),
             Handled::default()
@@ -275,9 +325,10 @@ mod tests {
 
     #[test]
     fn times_out_after_silence() {
-        let (mut listener, host) = listener(None);
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
         let now = Instant::now();
-        connect(&mut listener, &host, now);
+        connect(&mut listener, &phone_id, &host, now);
         assert!(listener.poll_timeout(now + TIMEOUT).is_empty());
         assert_eq!(
             listener.poll_timeout(now + TIMEOUT + Duration::from_millis(1)),
@@ -292,9 +343,10 @@ mod tests {
 
     #[test]
     fn traffic_keeps_the_connection_alive() {
-        let (mut listener, host) = listener(None);
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
         let now = Instant::now();
-        let mut phone = connect(&mut listener, &host, now);
+        let mut phone = connect(&mut listener, &phone_id, &host, now);
         let later = now + Duration::from_millis(400);
         let packet = data(&mut phone, b"beat");
         listener.handle_datagram(addr(1000), &packet, later);
@@ -307,10 +359,10 @@ mod tests {
 
     #[test]
     fn replayed_handshake_does_not_drop_live_connection() {
-        let (mut listener, host) = listener(None);
-        let now = Instant::now();
         let phone_id = Identity::generate().unwrap();
-        let (pending, init) = start(&phone_id, &host);
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        let (pending, init) = start(&phone_id, &host, b"");
         let reply = listener
             .handle_datagram(addr(1000), &init, now)
             .reply
@@ -327,11 +379,11 @@ mod tests {
 
     #[test]
     fn reconnecting_device_replaces_the_old_session() {
-        let (mut listener, host) = listener(None);
-        let now = Instant::now();
         let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
         for round in 0..2u16 {
-            let (pending, init) = start(&phone_id, &host);
+            let (pending, init) = start(&phone_id, &host, b"");
             let reply = listener
                 .handle_datagram(addr(1000 + round), &init, now)
                 .reply
@@ -341,5 +393,121 @@ mod tests {
             let handled = listener.handle_datagram(addr(1000 + round), &packet, now);
             assert_eq!(handled.events.last(), Some(&Event::Data(b"hi".to_vec())));
         }
+    }
+
+    const PAIRING_TTL: Duration = Duration::from_secs(120);
+
+    fn pairing_host(now: Instant) -> (Listener, Identity, PairingToken) {
+        let (mut listener, host) = host_pairing(&[]);
+        let token = PairingToken::generate().unwrap();
+        listener.start_pairing(token.clone(), now, PAIRING_TTL);
+        (listener, host, token)
+    }
+
+    #[test]
+    fn pairs_a_new_device_with_the_token_then_reconnects_without_it() {
+        let now = Instant::now();
+        let (mut listener, host, token) = pairing_host(now);
+        let phone_id = Identity::generate().unwrap();
+
+        let (pending, init) = start(&phone_id, &host, token.as_bytes());
+        let handled = listener.handle_datagram(addr(1000), &init, now);
+        assert_eq!(handled.events, vec![Event::Paired(phone_id.public())]);
+        let mut phone = finish(pending, &handled.reply.unwrap());
+        let packet = data(&mut phone, b"first");
+        let handled = listener.handle_datagram(addr(1000), &packet, now);
+        assert_eq!(
+            handled.events.first(),
+            Some(&Event::Connected(phone_id.public()))
+        );
+
+        assert!(listener.is_paired(&phone_id.public()));
+        let (pending, init) = start(&phone_id, &host, b"");
+        let handled = listener.handle_datagram(addr(1001), &init, now);
+        assert!(handled.reply.is_some());
+        finish(pending, &handled.reply.unwrap());
+    }
+
+    #[test]
+    fn a_token_pairs_only_one_device() {
+        let now = Instant::now();
+        let (mut listener, host, token) = pairing_host(now);
+        let first = Identity::generate().unwrap();
+        let second = Identity::generate().unwrap();
+
+        let (_, init) = start(&first, &host, token.as_bytes());
+        assert!(
+            listener
+                .handle_datagram(addr(1), &init, now)
+                .reply
+                .is_some()
+        );
+        let (_, init) = start(&second, &host, token.as_bytes());
+        assert_eq!(
+            listener.handle_datagram(addr(2), &init, now),
+            Handled::default()
+        );
+        assert!(!listener.is_paired(&second.public()));
+    }
+
+    #[test]
+    fn a_wrong_token_neither_pairs_nor_spends_the_real_one() {
+        let now = Instant::now();
+        let (mut listener, host, token) = pairing_host(now);
+        let intruder = Identity::generate().unwrap();
+        let wrong = PairingToken::generate().unwrap();
+
+        let (_, init) = start(&intruder, &host, wrong.as_bytes());
+        assert_eq!(
+            listener.handle_datagram(addr(1), &init, now),
+            Handled::default()
+        );
+        assert!(!listener.is_paired(&intruder.public()));
+
+        let phone_id = Identity::generate().unwrap();
+        let (_, init) = start(&phone_id, &host, token.as_bytes());
+        assert!(
+            listener
+                .handle_datagram(addr(2), &init, now)
+                .reply
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn an_expired_token_is_refused() {
+        let now = Instant::now();
+        let (mut listener, host, token) = pairing_host(now);
+        let phone_id = Identity::generate().unwrap();
+        let (_, init) = start(&phone_id, &host, token.as_bytes());
+        let late = now + PAIRING_TTL + Duration::from_secs(1);
+        assert_eq!(
+            listener.handle_datagram(addr(1), &init, late),
+            Handled::default()
+        );
+        assert!(!listener.is_paired(&phone_id.public()));
+    }
+
+    #[test]
+    fn cancelled_pairing_refuses_the_token() {
+        let now = Instant::now();
+        let (mut listener, host, token) = pairing_host(now);
+        listener.cancel_pairing();
+        let phone_id = Identity::generate().unwrap();
+        let (_, init) = start(&phone_id, &host, token.as_bytes());
+        assert_eq!(
+            listener.handle_datagram(addr(1), &init, now),
+            Handled::default()
+        );
+    }
+
+    #[test]
+    fn unpairing_blocks_the_device_again() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        assert!(listener.unpair(&phone_id.public()));
+        let (_, init) = start(&phone_id, &host, b"");
+        let handled = listener.handle_datagram(addr(1), &init, Instant::now());
+        assert_eq!(handled.events, vec![Event::Rejected(phone_id.public())]);
     }
 }

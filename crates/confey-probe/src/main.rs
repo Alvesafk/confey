@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
 use confey_net::discovery::{Advertiser, browse};
-use confey_net::{Client, Event, Identity, Listener, PublicKey, Server};
+use confey_net::{Client, Event, Identity, Listener, PairingToken, PublicKey, Server};
 use confey_proto::{Buttons, InputPacket, PadState, Stick, is_newer};
 
 #[derive(Parser)]
@@ -32,6 +32,9 @@ enum Command {
         /// Host public key printed by `serve`.
         #[arg(long)]
         host_key: String,
+        /// Pairing token printed by `serve`. Needed only the first time.
+        #[arg(long)]
+        token: Option<String>,
         /// Host address. When omitted, the host is found over mDNS.
         #[arg(long)]
         addr: Option<SocketAddr>,
@@ -48,10 +51,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Serve { port, name } => serve(port, &name),
         Command::Send {
             host_key,
+            token,
             addr,
             seconds,
             rate,
-        } => send(&host_key, addr, seconds, rate),
+        } => send(&host_key, token.as_deref(), addr, seconds, rate),
     }
 }
 
@@ -83,17 +87,21 @@ impl Stats {
 
 fn serve(port: u16, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let identity = Identity::generate()?;
-    let listener = Listener::new(identity.clone(), |_| true, confey_net::DEFAULT_TIMEOUT);
+    let mut listener = Listener::new(identity.clone(), [], confey_net::DEFAULT_TIMEOUT);
+    let token = PairingToken::generate()?;
+    listener.start_pairing(token.clone(), Instant::now(), Duration::from_secs(300));
     let mut server = Server::bind(([0, 0, 0, 0], port).into(), listener)?;
     let local_port = server.local_addr()?.port();
     let _advertiser = Advertiser::start(name, local_port, &identity.public())?;
     println!("host key: {}", identity.public().to_hex());
+    println!("pairing token: {}", token.to_hex());
     println!("listening on port {local_port}");
 
     let mut stats = Stats::default();
     server.run(&AtomicBool::new(false), |event| match event {
         Event::Connected(peer) => println!("connected: {}", peer.fingerprint()),
         Event::Rejected(peer) => println!("rejected: {}", peer.fingerprint()),
+        Event::Paired(peer) => println!("paired: {}", peer.fingerprint()),
         Event::Disconnected => {
             println!("disconnected: {}", stats.summary());
             stats = Stats::default();
@@ -129,6 +137,7 @@ fn serve(port: u16, name: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 fn send(
     host_key: &str,
+    token: Option<&str>,
     addr: Option<SocketAddr>,
     seconds: u64,
     rate: u64,
@@ -144,7 +153,10 @@ fn send(
     };
     println!("connecting to {addr}");
     let identity = Identity::generate()?;
-    let mut client = Client::connect(&identity, &host, addr)?;
+    let mut client = match token {
+        Some(token) => Client::pair(&identity, &host, &PairingToken::from_hex(token)?, addr)?,
+        None => Client::connect(&identity, &host, addr)?,
+    };
 
     let interval = Duration::from_micros(1_000_000 / rate);
     let start = Instant::now();

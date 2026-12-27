@@ -7,6 +7,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;
 
 use crate::identity::{Identity, PublicKey};
+use crate::pairing::PairingToken;
 use crate::session::{Session, initiate};
 use crate::wire::{self, DATA, HANDSHAKE_INIT, HANDSHAKE_REPLY};
 use crate::{Error, MAX_DATAGRAM};
@@ -20,10 +21,30 @@ pub struct Client {
 }
 
 impl Client {
-    /// Handshakes with the host at `addr`, whose public key is `host`.
+    /// Connects to an already paired host at `addr`, whose public key is `host`.
+    pub fn connect(identity: &Identity, host: &PublicKey, addr: SocketAddr) -> Result<Self, Error> {
+        Self::handshake(identity, host, addr, b"")
+    }
+
+    /// First connection to a host: presents the token from its pairing QR code.
+    /// Afterwards the host remembers this device and [`Client::connect`] works.
+    pub fn pair(
+        identity: &Identity,
+        host: &PublicKey,
+        token: &PairingToken,
+        addr: SocketAddr,
+    ) -> Result<Self, Error> {
+        Self::handshake(identity, host, addr, token.as_bytes())
+    }
+
     /// Each attempt starts a fresh handshake, so a late reply to an earlier
     /// attempt cannot be mistaken for the current one.
-    pub fn connect(identity: &Identity, host: &PublicKey, addr: SocketAddr) -> Result<Self, Error> {
+    fn handshake(
+        identity: &Identity,
+        host: &PublicKey,
+        addr: SocketAddr,
+        prologue: &[u8],
+    ) -> Result<Self, Error> {
         let bind: SocketAddr = if addr.is_ipv4() {
             ([0, 0, 0, 0], 0).into()
         } else {
@@ -35,7 +56,7 @@ impl Client {
 
         let mut buf = [0; MAX_DATAGRAM];
         for _ in 0..HANDSHAKE_ATTEMPTS {
-            let (pending, first) = initiate(identity, host, b"")?;
+            let (pending, first) = initiate(identity, host, prologue)?;
             socket.send(&wire::frame(HANDSHAKE_INIT, &first))?;
             let len = match socket.recv(&mut buf) {
                 Ok(len) => len,

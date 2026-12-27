@@ -47,7 +47,7 @@ impl<B: InputBackend> Bridge<B> {
                 self.last_seq = None;
                 released
             }
-            Event::Rejected(_) => Ok(()),
+            Event::Rejected(_) | Event::Paired(_) => Ok(()),
         }
     }
 
