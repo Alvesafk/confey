@@ -28,6 +28,18 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Testing the link
+
+`confey-probe` exercises the network layer without a phone or a gamepad driver.
+
+```sh
+# terminal 1: a host that logs received input and prints its key
+cargo run -p confey-probe -- serve
+
+# terminal 2: a synthetic phone that finds the host over mDNS
+cargo run -p confey-probe -- send --host-key <key printed by serve>
+```
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
