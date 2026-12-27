@@ -79,6 +79,19 @@ impl Identity {
     pub fn private_bytes(&self) -> &[u8; KEY_LEN] {
         &self.private
     }
+
+    /// Hex form of the private key, for the owner's key file only.
+    pub fn private_hex(&self) -> String {
+        PublicKey(self.private).to_hex()
+    }
+
+    /// Rebuilds an identity from the hex forms of both keys.
+    pub fn from_hex(private: &str, public: &str) -> Result<Self, Error> {
+        Self::from_parts(
+            &PublicKey::from_hex(private)?.0,
+            &PublicKey::from_hex(public)?.0,
+        )
+    }
 }
 
 impl fmt::Debug for Identity {
@@ -105,6 +118,15 @@ mod tests {
         let original = Identity::generate().unwrap();
         let restored =
             Identity::from_parts(original.private_bytes(), &original.public().0).unwrap();
+        assert_eq!(restored.public(), original.public());
+    }
+
+    #[test]
+    fn hex_form_restores_the_identity() {
+        let original = Identity::generate().unwrap();
+        let restored =
+            Identity::from_hex(&original.private_hex(), &original.public().to_hex()).unwrap();
+        assert_eq!(restored.private_bytes(), original.private_bytes());
         assert_eq!(restored.public(), original.public());
     }
 
