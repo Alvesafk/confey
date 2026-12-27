@@ -3,6 +3,7 @@
 //! Encrypted transport and sessions for confey.
 
 pub mod client;
+pub mod discovery;
 pub mod identity;
 pub mod listener;
 pub mod server;
@@ -27,6 +28,8 @@ pub enum Error {
     Malformed,
     #[error("no reply from host")]
     Timeout,
+    #[error("discovery error: {0}")]
+    Discovery(#[from] mdns_sd::Error),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     #[error("replayed or reordered datagram")]
