@@ -28,6 +28,20 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Running the host (Windows)
+
+```sh
+confey-host run --pair     # shows a QR code that lets one new phone pair
+confey-host run            # later runs: only paired phones can connect
+confey-host devices        # list paired phones
+confey-host unpair <key>   # forget a phone
+```
+
+- Install ViGEmBus first. The host exits with a clear error if the driver is missing.
+- On first run Windows Defender Firewall asks whether to allow the host on private networks. Allow it, or phones cannot reach the PC.
+- Keys and paired devices live in your user data directory (`confey-host --help` for `--data-dir`).
+- Use `--backend log` to try the host on any OS without creating a pad.
+
 ## Testing the link
 
 `confey-probe` exercises the network layer without a phone or a gamepad driver.
