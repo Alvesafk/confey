@@ -2,13 +2,17 @@
 
 //! Encrypted transport and sessions for confey.
 
+pub mod client;
 pub mod identity;
 pub mod listener;
+pub mod server;
 pub mod session;
 pub mod wire;
 
+pub use client::Client;
 pub use identity::{Identity, PublicKey};
 pub use listener::{DEFAULT_TIMEOUT, Event, Handled, Listener};
+pub use server::Server;
 pub use session::{PendingInitiator, Session, accept, initiate};
 
 /// Noise handshake used between phone and host. The phone already knows the
@@ -21,8 +25,15 @@ pub enum Error {
     InvalidKey,
     #[error("malformed datagram")]
     Malformed,
+    #[error("no reply from host")]
+    Timeout,
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
     #[error("replayed or reordered datagram")]
     Replay,
     #[error("noise error: {0}")]
     Noise(#[from] snow::Error),
 }
+
+/// Receive buffer size; confey datagrams are far smaller than this.
+pub(crate) const MAX_DATAGRAM: usize = 2048;
