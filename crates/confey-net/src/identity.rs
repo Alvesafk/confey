@@ -18,6 +18,22 @@ impl PublicKey {
         Ok(Self(key))
     }
 
+    pub fn to_hex(&self) -> String {
+        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    pub fn from_hex(text: &str) -> Result<Self, Error> {
+        if text.len() != KEY_LEN * 2 || !text.is_ascii() {
+            return Err(Error::InvalidKey);
+        }
+        let mut key = [0; KEY_LEN];
+        for (byte, pair) in key.iter_mut().zip(text.as_bytes().chunks(2)) {
+            let pair = core::str::from_utf8(pair).map_err(|_| Error::InvalidKey)?;
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| Error::InvalidKey)?;
+        }
+        Ok(Self(key))
+    }
+
     /// Short, human-comparable form of the key, shown during pairing.
     pub fn fingerprint(&self) -> String {
         self.0[..8]
@@ -110,6 +126,19 @@ mod tests {
         let shown = format!("{identity:?}");
         assert!(!shown.contains(&format!("{:?}", identity.private_bytes())));
         assert!(shown.contains("public"));
+    }
+
+    #[test]
+    fn hex_round_trips() {
+        let key = Identity::generate().unwrap().public();
+        assert_eq!(PublicKey::from_hex(&key.to_hex()).unwrap(), key);
+    }
+
+    #[test]
+    fn hex_rejects_bad_input() {
+        assert!(PublicKey::from_hex("abcd").is_err());
+        assert!(PublicKey::from_hex(&"zz".repeat(KEY_LEN)).is_err());
+        assert!(PublicKey::from_hex(&"é".repeat(KEY_LEN)).is_err());
     }
 
     #[test]
