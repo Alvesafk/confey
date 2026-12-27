@@ -6,6 +6,7 @@ pub mod client;
 pub mod discovery;
 pub mod identity;
 pub mod listener;
+pub mod pairing;
 pub mod server;
 pub mod session;
 pub mod wire;
@@ -13,6 +14,7 @@ pub mod wire;
 pub use client::Client;
 pub use identity::{Identity, PublicKey};
 pub use listener::{DEFAULT_TIMEOUT, Event, Handled, Listener};
+pub use pairing::PairingToken;
 pub use server::Server;
 pub use session::{PendingInitiator, Session, accept, initiate};
 
@@ -24,6 +26,10 @@ pub(crate) const NOISE_PARAMS: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 pub enum Error {
     #[error("invalid key")]
     InvalidKey,
+    #[error("invalid pairing token")]
+    InvalidToken,
+    #[error("no randomness available")]
+    Random,
     #[error("malformed datagram")]
     Malformed,
     #[error("no reply from host")]

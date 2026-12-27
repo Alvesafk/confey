@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 mdns-sd = "0.23.1"
+getrandom = "0.4"
 snow = "0.10.2"
 thiserror = "2"
 
