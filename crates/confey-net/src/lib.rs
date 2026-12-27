@@ -3,9 +3,12 @@
 //! Encrypted transport and sessions for confey.
 
 pub mod identity;
+pub mod listener;
 pub mod session;
+pub mod wire;
 
 pub use identity::{Identity, PublicKey};
+pub use listener::{DEFAULT_TIMEOUT, Event, Handled, Listener};
 pub use session::{PendingInitiator, Session, accept, initiate};
 
 /// Noise handshake used between phone and host. The phone already knows the
