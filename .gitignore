@@ -1,0 +1,7 @@
+/target
+*.log
+.idea/
+.vscode/
+local.properties
+/android/.gradle/
+/android/build/
