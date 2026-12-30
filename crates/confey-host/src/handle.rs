@@ -14,7 +14,7 @@ use confey_net::{Command, PairingInvite, PairingToken, PublicKey};
 use crate::backend::{BackendError, InputBackend};
 use crate::network::lan_addr;
 use crate::service::{HostEvent, Options, PAIRING_TTL, ServiceError, serve};
-use crate::store::{Store, StoreError};
+use crate::store::{Device, Store, StoreError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -135,6 +135,14 @@ impl HostHandle {
         let removed = self.store.remove_paired(key)?;
         let _ = self.commands.send(Command::Unpair(*key));
         Ok(removed)
+    }
+
+    pub fn devices(&self) -> Result<Vec<Device>, StoreError> {
+        self.store.devices()
+    }
+
+    pub fn rename(&self, key: &PublicKey, name: Option<String>) -> Result<bool, StoreError> {
+        self.store.rename(key, name)
     }
 
     pub fn stop(mut self) {

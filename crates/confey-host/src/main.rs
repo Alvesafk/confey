@@ -96,12 +96,17 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             BackendChoice::Vigem => run_vigem(store, port, name, pair),
         },
         Command::Devices => {
-            let devices = store.paired()?;
+            let devices = store.devices()?;
             if devices.is_empty() {
                 println!("no paired devices");
             }
-            for key in devices {
-                println!("{}  {}", key.fingerprint(), key.to_hex());
+            for device in devices {
+                let name = device.name.as_deref().unwrap_or("-");
+                println!(
+                    "{}  {}  {name}",
+                    device.key.fingerprint(),
+                    device.key.to_hex()
+                );
             }
             Ok(())
         }
