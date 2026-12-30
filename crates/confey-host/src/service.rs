@@ -4,10 +4,11 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use confey_net::discovery::Advertiser;
-use confey_net::{DEFAULT_TIMEOUT, Event, Listener, PairingToken, PublicKey, Server};
+use confey_net::{Command, DEFAULT_TIMEOUT, Event, Listener, PublicKey, Server};
 
 use crate::backend::InputBackend;
 use crate::bridge::Bridge;
@@ -28,62 +29,89 @@ pub struct Options {
     pub bind: SocketAddr,
     /// Instance name shown to phones that browse the network.
     pub name: String,
-    /// When set, one new phone may pair with this token for [`PAIRING_TTL`].
-    pub pairing: Option<PairingToken>,
 }
 
-/// Runs until `stop` is set. `on_ready` receives the bound address and the
-/// host key as soon as the server accepts connections.
+/// What the running host reports to whoever started it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostEvent {
+    /// The server accepts connections. Always the first event.
+    Ready {
+        addr: SocketAddr,
+        key: PublicKey,
+    },
+    /// A new device presented the pairing token and was saved.
+    Paired(PublicKey),
+    Connected(PublicKey),
+    Disconnected,
+    /// An unpaired device tried to connect.
+    Rejected(PublicKey),
+    /// Something went wrong that did not stop the host, such as a gamepad driver error.
+    Warning(String),
+    /// The host stopped on its own because of this error.
+    Failed(String),
+}
+
+/// Runs until `stop` is set, applying `commands` as they arrive.
 pub fn serve<B: InputBackend>(
     store: &Store,
     backend: B,
     options: Options,
-    on_ready: impl FnOnce(SocketAddr, &PublicKey),
+    commands: &Receiver<Command>,
+    mut on_event: impl FnMut(HostEvent),
     stop: &AtomicBool,
 ) -> Result<(), ServiceError> {
     let identity = store.load_or_create_identity()?;
-    let mut listener = Listener::new(identity.clone(), store.paired()?, DEFAULT_TIMEOUT);
-    if let Some(token) = options.pairing {
-        listener.start_pairing(token, Instant::now(), PAIRING_TTL);
-    }
+    let listener = Listener::new(identity.clone(), store.paired()?, DEFAULT_TIMEOUT);
     let mut server = Server::bind(options.bind, listener)?;
     let addr = server.local_addr()?;
 
     let _advertiser = match Advertiser::start(&options.name, addr.port(), &identity.public()) {
         Ok(advertiser) => Some(advertiser),
         Err(err) => {
-            tracing::warn!("mDNS advertising failed, phones must use the pairing QR code: {err}");
+            on_event(HostEvent::Warning(format!(
+                "mDNS advertising failed, phones must use the pairing QR code: {err}"
+            )));
             None
         }
     };
-    on_ready(addr, &identity.public());
+    on_event(HostEvent::Ready {
+        addr,
+        key: identity.public(),
+    });
 
     let mut bridge = Bridge::new(backend);
-    let (_commands, commands) = std::sync::mpsc::channel();
-    let result = server.run(stop, &commands, |event| handle(&mut bridge, store, event));
+    let result = server.run(stop, commands, |event| {
+        handle(&mut bridge, store, event, &mut on_event);
+    });
     // Leaving with a phone connected must still release the pad.
     if let Err(err) = bridge.handle(Event::Disconnected) {
-        tracing::warn!("releasing the gamepad on shutdown failed: {err}");
+        on_event(HostEvent::Warning(format!(
+            "releasing the gamepad on shutdown failed: {err}"
+        )));
     }
     Ok(result?)
 }
 
-fn handle<B: InputBackend>(bridge: &mut Bridge<B>, store: &Store, event: Event) {
+fn handle<B: InputBackend>(
+    bridge: &mut Bridge<B>,
+    store: &Store,
+    event: Event,
+    on_event: &mut impl FnMut(HostEvent),
+) {
     match &event {
-        Event::Paired(key) => {
-            tracing::info!("paired new device {}", key.fingerprint());
-            if let Err(err) = store.add_paired(key) {
-                tracing::error!("could not save paired device {}: {err}", key.fingerprint());
-            }
-        }
-        Event::Connected(key) => tracing::info!("device {} connected", key.fingerprint()),
-        Event::Disconnected => tracing::info!("device disconnected"),
-        Event::Rejected(key) => {
-            tracing::warn!("refused unpaired device {}", key.fingerprint());
-        }
+        Event::Paired(key) => match store.add_paired(key) {
+            Ok(()) => on_event(HostEvent::Paired(*key)),
+            Err(err) => on_event(HostEvent::Warning(format!(
+                "could not save paired device {}: {err}",
+                key.fingerprint()
+            ))),
+        },
+        Event::Connected(key) => on_event(HostEvent::Connected(*key)),
+        Event::Disconnected => on_event(HostEvent::Disconnected),
+        Event::Rejected(key) => on_event(HostEvent::Rejected(*key)),
         Event::Data(_) => {}
     }
     if let Err(err) = bridge.handle(event) {
-        tracing::warn!("gamepad update failed: {err}");
+        on_event(HostEvent::Warning(format!("gamepad update failed: {err}")));
     }
 }

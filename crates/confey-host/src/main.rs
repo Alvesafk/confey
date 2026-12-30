@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use confey_host::logging::LogBackend;
-use confey_host::service::{Options, serve};
-use confey_host::{InputBackend, Store};
-use confey_net::{PairingInvite, PairingToken, PublicKey};
+use confey_host::network::default_name;
+use confey_host::service::{HostEvent, Options};
+use confey_host::{HostHandle, InputBackend, StartError, Store};
+use confey_net::PublicKey;
 use tracing_subscriber::EnvFilter;
 
 const DEFAULT_PORT: u16 = 47890;
@@ -81,7 +82,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         .data_dir
         .or_else(Store::default_dir)
         .ok_or("could not find a data directory; pass --data-dir")?;
-    let store = Store::open(dir)?;
+    let store = Arc::new(Store::open(dir)?);
     match cli.command {
         Command::Run {
             port,
@@ -89,8 +90,10 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             pair,
             backend,
         } => match backend {
-            BackendChoice::Log => run_host(&store, LogBackend, port, name, pair),
-            BackendChoice::Vigem => run_vigem(&store, port, name, pair),
+            BackendChoice::Log => {
+                run_host(store, || Ok(LogBackend), port, name, pair).map_err(Into::into)
+            }
+            BackendChoice::Vigem => run_vigem(store, port, name, pair),
         },
         Command::Devices => {
             let devices = store.paired()?;
@@ -116,19 +119,27 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(windows)]
 fn run_vigem(
-    store: &Store,
+    store: Arc<Store>,
     port: u16,
     name: Option<String>,
     pair: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let backend = confey_host::vigem::ViGEmBackend::connect()
-        .map_err(|err| format!("{err}. Is the ViGEmBus driver installed?"))?;
-    run_host(store, backend, port, name, pair)
+    run_host(
+        store,
+        confey_host::vigem::ViGEmBackend::connect,
+        port,
+        name,
+        pair,
+    )
+    .map_err(|err| match err {
+        StartError::Backend(err) => format!("{err}. Is the ViGEmBus driver installed?").into(),
+        other => other.into(),
+    })
 }
 
 #[cfg(not(windows))]
 fn run_vigem(
-    _: &Store,
+    _: Arc<Store>,
     _: u16,
     _: Option<String>,
     _: bool,
@@ -137,46 +148,53 @@ fn run_vigem(
 }
 
 fn run_host<B: InputBackend>(
-    store: &Store,
-    backend: B,
+    store: Arc<Store>,
+    make_backend: impl FnOnce() -> Result<B, confey_host::BackendError> + Send + 'static,
     port: u16,
     name: Option<String>,
     pair: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), StartError> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))?;
+    ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed)).map_err(|err| {
+        StartError::Service(confey_net::Error::Io(std::io::Error::other(err)).into())
+    })?;
 
-    let token = pair.then(PairingToken::generate).transpose()?;
     let options = Options {
         bind: ([0, 0, 0, 0], port).into(),
         name: name.unwrap_or_else(default_name),
-        pairing: token.clone(),
     };
-    serve(
-        store,
-        backend,
-        options,
-        |addr, key| {
-            tracing::info!("listening on port {}", addr.port());
-            match &token {
-                Some(token) => show_invite(addr, key, token),
-                None => tracing::info!("pairing is off; use `run --pair` to add a phone"),
-            }
-        },
-        &stop,
-    )?;
+    let host = HostHandle::start(store, options, make_backend, log_event)?;
+    if pair {
+        match host.start_pairing() {
+            Ok(offer) => show_invite(&offer.uri),
+            Err(err) => tracing::warn!("could not start pairing: {err}"),
+        }
+    } else {
+        tracing::info!("pairing is off; use `run --pair` to add a phone");
+    }
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    host.stop();
     Ok(())
 }
 
-fn show_invite(addr: SocketAddr, host: &PublicKey, token: &PairingToken) {
-    let addrs = lan_addr(addr.port()).into_iter().collect();
-    let uri = PairingInvite {
-        host: *host,
-        token: token.clone(),
-        addrs,
+fn log_event(event: HostEvent) {
+    match event {
+        HostEvent::Ready { addr, .. } => tracing::info!("listening on port {}", addr.port()),
+        HostEvent::Paired(key) => tracing::info!("paired new device {}", key.fingerprint()),
+        HostEvent::Connected(key) => tracing::info!("device {} connected", key.fingerprint()),
+        HostEvent::Disconnected => tracing::info!("device disconnected"),
+        HostEvent::Rejected(key) => {
+            tracing::warn!("refused unpaired device {}", key.fingerprint());
+        }
+        HostEvent::Warning(text) => tracing::warn!("{text}"),
+        HostEvent::Failed(text) => tracing::error!("host stopped: {text}"),
     }
-    .to_uri();
+}
+
+fn show_invite(uri: &str) {
     match qrcode::QrCode::new(uri.as_bytes()) {
         Ok(code) => {
             let image = code
@@ -188,18 +206,4 @@ fn show_invite(addr: SocketAddr, host: &PublicKey, token: &PairingToken) {
         Err(err) => tracing::warn!("could not draw the QR code: {err}"),
     }
     println!("Or enter this invite manually:\n{uri}\n");
-}
-
-/// The address other devices on the network can reach this PC at.
-fn lan_addr(port: u16) -> Option<SocketAddr> {
-    // Connecting a UDP socket sends nothing; it only makes the OS pick the outgoing interface.
-    let socket = UdpSocket::bind(("0.0.0.0", 0)).ok()?;
-    socket.connect(("192.0.2.1", 9)).ok()?;
-    Some(SocketAddr::new(socket.local_addr().ok()?.ip(), port))
-}
-
-fn default_name() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "confey-host".into())
 }
