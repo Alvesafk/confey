@@ -413,7 +413,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "confey-client"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "confey-net",
  "confey-proto",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "confey-ffi"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "confey-client",
  "confey-net",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "confey-host"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "confey-net",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "confey-net"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.4",
  "mdns-sd",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "confey-probe"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "confey-net",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "confey-proto"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "postcard",
  "serde",
