@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package app.confey.ui
+
+import android.app.Activity
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.confey.pad.Control
+import app.confey.pad.PadButton
+import app.confey.pad.PadModel
+import app.confey.pad.TouchController
+import app.confey.pad.defaultLayout
+import uniffi.confey_ffi.GamepadState
+
+private val Idle = Color(0x33FFFFFF)
+private val Held = Color(0x99FFFFFF)
+private val Outline = Color(0x88FFFFFF)
+
+private fun faceColor(label: String) = when (label) {
+    "A" -> Color(0xFF4CAF50)
+    "B" -> Color(0xFFE53935)
+    "X" -> Color(0xFF1E88E5)
+    else -> Color(0xFFFDD835)
+}
+
+@Composable
+fun ControllerScreen(onState: (GamepadState) -> Unit, onExit: () -> Unit) {
+    val view = LocalView.current
+    val pad = remember { PadModel() }
+    val controller = remember {
+        TouchController(pad, emptyList(), onGrab = {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        })
+    }
+    var redraw by remember { mutableIntStateOf(0) }
+    val measurer = rememberTextMeasurer()
+
+    BackHandler(onBack = onExit)
+
+    DisposableEffect(view) {
+        val window = (view.context as Activity).window
+        val insets = WindowCompat.getInsetsController(window, view)
+        insets.hide(WindowInsetsCompat.Type.systemBars())
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = false
+            insets.show(WindowInsetsCompat.Type.systemBars())
+            controller.cancelAll()
+            onState(pad.snapshot())
+        }
+    }
+
+    // Letting go of everything when the app is hidden prevents a stuck button on the PC.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && controller.cancelAll()) {
+                onState(pad.snapshot())
+                redraw++
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { controller.setControls(defaultLayout(it.width.toFloat(), it.height.toFloat())) }
+            .pointerInput(controller) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        var changed = false
+                        for (touch in event.changes) {
+                            val id = touch.id.value
+                            val at = touch.position
+                            changed = when {
+                                !touch.previousPressed && touch.pressed -> controller.pointerDown(id, at.x, at.y)
+                                touch.previousPressed && !touch.pressed -> controller.pointerUp(id)
+                                touch.pressed -> controller.pointerMove(id, at.x, at.y)
+                                else -> false
+                            } || changed
+                            touch.consume()
+                        }
+                        if (changed) onState(pad.snapshot())
+                        redraw++
+                    }
+                }
+            },
+    ) {
+        redraw.let { }
+        drawBackground()
+        defaultLayout(size.width, size.height).forEach { drawControl(it, controller, measurer) }
+    }
+}
+
+private fun DrawScope.drawBackground() = drawRect(Color(0xFF14171C))
+
+private fun DrawScope.drawControl(control: Control, controller: TouchController, measurer: TextMeasurer) {
+    when (control) {
+        is Control.Round -> {
+            val held = controller.isHeld(control)
+            val c = Offset(control.area.cx, control.area.cy)
+            drawCircle(faceColor(control.label).copy(alpha = if (held) 0.95f else 0.45f), control.area.r, c)
+            drawCircle(Outline, control.area.r, c, style = Stroke(3f))
+            label(measurer, control.label, c, 34.sp)
+        }
+        is Control.Rect -> {
+            drawBox(control.area.left, control.area.top, control.area.right, control.area.bottom, controller.isHeld(control))
+            label(measurer, control.label, boxCentre(control.area), 22.sp)
+        }
+        is Control.Trigger -> {
+            drawBox(control.area.left, control.area.top, control.area.right, control.area.bottom, controller.isHeld(control))
+            label(measurer, control.label, boxCentre(control.area), 22.sp)
+        }
+        is Control.DPad -> drawDPad(control, controller)
+        is Control.Stick -> drawStick(control, controller)
+    }
+}
+
+private fun boxCentre(b: app.confey.pad.Box) = Offset((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+
+private fun DrawScope.drawBox(left: Float, top: Float, right: Float, bottom: Float, held: Boolean) {
+    val corner = CornerRadius(18f, 18f)
+    drawRoundRect(if (held) Held else Idle, Offset(left, top), Size(right - left, bottom - top), corner)
+    drawRoundRect(Outline, Offset(left, top), Size(right - left, bottom - top), corner, style = Stroke(3f))
+}
+
+private fun DrawScope.label(measurer: TextMeasurer, text: String, centre: Offset, size: androidx.compose.ui.unit.TextUnit) {
+    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = size))
+    drawText(layout, topLeft = Offset(centre.x - layout.size.width / 2f, centre.y - layout.size.height / 2f))
+}
+
+private fun DrawScope.drawDPad(control: Control.DPad, controller: TouchController) {
+    val a = control.area
+    val c = Offset(a.cx, a.cy)
+    val arm = a.r * 0.36f
+    fun part(mask: Int, dx: Float, dy: Float) {
+        val half = arm
+        val centre = Offset(c.x + dx * a.r * 0.62f, c.y + dy * a.r * 0.62f)
+        val color = if (controller.isPressed(mask)) Held else Idle
+        drawRoundRect(color, Offset(centre.x - half, centre.y - half), Size(half * 2, half * 2), CornerRadius(14f, 14f))
+        drawRoundRect(Outline, Offset(centre.x - half, centre.y - half), Size(half * 2, half * 2), CornerRadius(14f, 14f), style = Stroke(3f))
+    }
+    part(PadButton.DPAD_UP, 0f, -1f)
+    part(PadButton.DPAD_DOWN, 0f, 1f)
+    part(PadButton.DPAD_LEFT, -1f, 0f)
+    part(PadButton.DPAD_RIGHT, 1f, 0f)
+}
+
+private fun DrawScope.drawStick(control: Control.Stick, controller: TouchController) {
+    val active = controller.stickDisplay(control.left)
+    val home = Offset(control.home.cx, control.home.cy)
+    val r = control.home.r
+    if (active == null) {
+        drawCircle(Idle, r, home)
+        drawCircle(Outline, r, home, style = Stroke(3f))
+        drawCircle(Idle, r * 0.45f, home)
+    } else {
+        val base = Offset(active.centerX, active.centerY)
+        drawCircle(Idle, r, base)
+        drawCircle(Outline, r, base, style = Stroke(3f))
+        drawCircle(Held, r * 0.45f, Offset(active.knobX, active.knobY))
+    }
+}

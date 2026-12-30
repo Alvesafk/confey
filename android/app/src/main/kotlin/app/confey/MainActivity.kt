@@ -2,16 +2,28 @@
 
 package app.confey
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
-import uniffi.confey_ffi.Confey
+import androidx.activity.viewModels
+import app.confey.ui.ConfeyApp
 
 class MainActivity : ComponentActivity() {
+    private val model: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val saved = Confey(filesDir.path).savedPcs().size
-        setContent { Text("confey: $saved saved PCs") }
+        setContent { ConfeyApp(model) }
+        if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(model::pairWith)
     }
 }
