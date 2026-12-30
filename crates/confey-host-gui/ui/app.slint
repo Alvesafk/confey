@@ -107,8 +107,84 @@ component DeviceItem inherits Rectangle {
     }
 }
 
+component CaptionButton inherits Rectangle {
+    in property <bool> danger: false;
+    callback clicked();
+
+    width: 46px;
+    background: area.has-hover
+        ? (root.danger ? #c42b1c : Palette.foreground.with-alpha(0.12))
+        : transparent;
+
+    @children
+
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component TitleBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> maximized;
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+
+    height: 40px;
+
+    WindowMoveArea {
+        HorizontalLayout {
+            padding-left: 16px;
+
+            Text {
+                text: root.title;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            CaptionButton {
+                clicked => { root.minimize(); }
+                Rectangle {
+                    width: 10px;
+                    height: 1px;
+                    background: Palette.foreground;
+                }
+            }
+
+            CaptionButton {
+                clicked => { root.toggle-maximize(); }
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-width: 1px;
+                    border-color: Palette.foreground;
+                    border-radius: root.maximized ? 2px : 0px;
+                }
+            }
+
+            CaptionButton {
+                danger: true;
+                clicked => { root.close(); }
+                Path {
+                    width: 10px;
+                    height: 10px;
+                    commands: "M 0 0 L 10 10 M 10 0 L 0 10";
+                    stroke: Palette.foreground;
+                    stroke-width: 1px;
+                }
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "confey";
+    no-frame: true;
+    resize-border-width: 6px;
+    background: transparent;
     min-width: 420px;
     min-height: 480px;
     preferred-width: 480px;
@@ -129,125 +205,142 @@ export component MainWindow inherits Window {
     callback cancel-pairing();
     callback rename(int, string);
     callback unpair(int);
+    callback close-window();
 
-    background: Palette.background;
+    Rectangle {
+        background: Palette.background;
+        border-radius: root.maximized ? 0px : 12px;
+        border-width: root.maximized ? 0px : 1px;
+        border-color: Palette.border;
+        clip: true;
 
-    ScrollView {
         VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-            alignment: start;
-
-            Card {
-                title: root.status-title;
-
-                if root.status-kind == StatusKind.driver-missing: Body {
-                    text: "confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry.";
-                }
-
-                if root.status-detail != "": Body {
-                    text: root.status-detail;
-                }
-
-                if root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed: Button {
-                    text: "Retry";
-                    primary: true;
-                    clicked => { root.retry(); }
-                }
+            TitleBar {
+                title: root.title;
+                maximized: root.maximized;
+                minimize => { root.minimized = true; }
+                toggle-maximize => { root.maximized = !root.maximized; }
+                close => { root.close-window(); }
             }
 
-            Card {
-                title: "Phone";
+            ScrollView {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    alignment: start;
 
-                Body {
-                    text: root.connected-name != "" ? root.connected-name : "No phone connected";
-                }
-            }
+                    Card {
+                        title: root.status-title;
 
-            Card {
-                title: "Pair a new phone";
+                        if root.status-kind == StatusKind.driver-missing: Body {
+                            text: "confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry.";
+                        }
 
-                if root.offer-kind == OfferKind.none: Body {
-                    text: "Open confey on your phone and scan the code that appears here.";
-                }
+                        if root.status-detail != "": Body {
+                            text: root.status-detail;
+                        }
 
-                if root.offer-kind == OfferKind.active: VerticalLayout {
-                    spacing: 8px;
+                        if root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed: Button {
+                            text: "Retry";
+                            primary: true;
+                            clicked => { root.retry(); }
+                        }
+                    }
 
-                    Rectangle {
-                        height: 264px;
-                        background: white;
-                        border-radius: 8px;
+                    Card {
+                        title: "Phone";
 
-                        Image {
-                            source: root.qr;
-                            width: 240px;
-                            height: 240px;
-                            image-fit: contain;
-                            image-rendering: pixelated;
+                        Body {
+                            text: root.connected-name != "" ? root.connected-name : "No phone connected";
+                        }
+                    }
+
+                    Card {
+                        title: "Pair a new phone";
+
+                        if root.offer-kind == OfferKind.none: Body {
+                            text: "Open confey on your phone and scan the code that appears here.";
+                        }
+
+                        if root.offer-kind == OfferKind.active: VerticalLayout {
+                            spacing: 8px;
+
+                            Rectangle {
+                                height: 264px;
+                                background: white;
+                                border-radius: 8px;
+
+                                Image {
+                                    source: root.qr;
+                                    width: 240px;
+                                    height: 240px;
+                                    image-fit: contain;
+                                    image-rendering: pixelated;
+                                }
+                            }
+
+                            Body {
+                                text: "Expires in \{root.countdown}";
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        if root.offer-kind == OfferKind.expired: Body {
+                            text: "Expired";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+
+                            if root.offer-kind != OfferKind.active: Button {
+                                text: root.offer-kind == OfferKind.expired ? "Get a fresh code" : "Pair new phone";
+                                primary: true;
+                                enabled: root.status-kind == StatusKind.running;
+                                clicked => { root.pair(); }
+                            }
+
+                            if root.offer-kind != OfferKind.none: Button {
+                                text: "Cancel";
+                                clicked => { root.cancel-pairing(); }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "Paired phones";
+
+                        if root.devices.length == 0: Body {
+                            text: "No phones are paired yet.";
+                        }
+
+                        for device[index] in root.devices: DeviceItem {
+                            name: device.name;
+                            nickname: device.nickname;
+                            rename(text) => { root.rename(index, text); }
+                            unpair => { root.unpair(index); }
+                        }
+                    }
+
+                    Card {
+                        title: "Recent events";
+
+                        if root.log.length == 0: Body {
+                            text: "Nothing yet.";
+                        }
+
+                        for line in root.log: Body {
+                            text: line;
+                            font-size: 13px;
                         }
                     }
 
                     Body {
-                        text: "Expires in \{root.countdown}";
-                        horizontal-alignment: center;
+                        text: "The first time confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
+                        font-size: 12px;
+                        color: Palette.foreground;
                     }
                 }
-
-                if root.offer-kind == OfferKind.expired: Body {
-                    text: "Expired";
-                }
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-
-                    if root.offer-kind != OfferKind.active: Button {
-                        text: root.offer-kind == OfferKind.expired ? "Get a fresh code" : "Pair new phone";
-                        primary: true;
-                        enabled: root.status-kind == StatusKind.running;
-                        clicked => { root.pair(); }
-                    }
-
-                    if root.offer-kind != OfferKind.none: Button {
-                        text: "Cancel";
-                        clicked => { root.cancel-pairing(); }
-                    }
-                }
-            }
-
-            Card {
-                title: "Paired phones";
-
-                if root.devices.length == 0: Body {
-                    text: "No phones are paired yet.";
-                }
-
-                for device[index] in root.devices: DeviceItem {
-                    name: device.name;
-                    nickname: device.nickname;
-                    rename(text) => { root.rename(index, text); }
-                    unpair => { root.unpair(index); }
-                }
-            }
-
-            Card {
-                title: "Recent events";
-
-                if root.log.length == 0: Body {
-                    text: "Nothing yet.";
-                }
-
-                for line in root.log: Body {
-                    text: line;
-                    font-size: 13px;
-                }
-            }
-
-            Body {
-                text: "The first time confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
-                font-size: 12px;
-                color: Palette.foreground;
             }
         }
     }

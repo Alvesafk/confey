@@ -26,6 +26,12 @@ fn main() -> Result<(), slint::PlatformError> {
     window
         .window()
         .on_close_requested(|| CloseRequestResponse::HideWindow);
+    let weak = window.as_weak();
+    window.on_close_window(move || {
+        if let Some(window) = weak.upgrade() {
+            let _ = window.hide();
+        }
+    });
 
     let weak = window.as_weak();
     tray.on_show_window(move || {
