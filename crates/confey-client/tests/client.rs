@@ -16,6 +16,7 @@ struct Host {
     addr: SocketAddr,
     key: PublicKey,
     token: PairingToken,
+    _commands: mpsc::Sender<confey_net::Command>,
     events: mpsc::Receiver<Event>,
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -30,15 +31,19 @@ impl Host {
         let mut server = Server::bind(([127, 0, 0, 1], 0).into(), listener).unwrap();
         let addr = server.local_addr().unwrap();
         let (tx, events) = mpsc::channel();
+        let (_command_tx, commands) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = thread::spawn(move || {
-            server.run(&flag, |event| tx.send(event).unwrap()).unwrap();
+            server
+                .run(&flag, &commands, |event| tx.send(event).unwrap())
+                .unwrap();
         });
         Self {
             addr,
             key: identity.public(),
             token,
+            _commands: _command_tx,
             events,
             stop,
             thread: Some(thread),

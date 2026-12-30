@@ -59,7 +59,8 @@ pub fn serve<B: InputBackend>(
     on_ready(addr, &identity.public());
 
     let mut bridge = Bridge::new(backend);
-    let result = server.run(stop, |event| handle(&mut bridge, store, event));
+    let (_commands, commands) = std::sync::mpsc::channel();
+    let result = server.run(stop, &commands, |event| handle(&mut bridge, store, event));
     // Leaving with a phone connected must still release the pad.
     if let Err(err) = bridge.handle(Event::Disconnected) {
         tracing::warn!("releasing the gamepad on shutdown failed: {err}");

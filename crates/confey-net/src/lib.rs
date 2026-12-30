@@ -16,7 +16,7 @@ pub use client::Client;
 pub use identity::{Identity, PublicKey};
 pub use listener::{DEFAULT_TIMEOUT, Event, Handled, Listener};
 pub use pairing::{PairingInvite, PairingToken};
-pub use server::Server;
+pub use server::{Command, Server};
 pub use session::{PendingInitiator, Session, accept, initiate};
 
 /// Noise handshake used between phone and host. The phone already knows the

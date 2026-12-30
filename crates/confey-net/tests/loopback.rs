@@ -5,7 +5,9 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use confey_net::{Client, Error, Event, Identity, Listener, PairingToken, PublicKey, Server};
+use confey_net::{
+    Client, Command, Error, Event, Identity, Listener, PairingToken, PublicKey, Server,
+};
 
 const EVENT_WAIT: Duration = Duration::from_secs(3);
 
@@ -13,6 +15,7 @@ struct Host {
     addr: std::net::SocketAddr,
     identity: Identity,
     events: mpsc::Receiver<Event>,
+    commands: mpsc::Sender<Command>,
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -39,15 +42,19 @@ impl Host {
         let mut server = Server::bind(([127, 0, 0, 1], 0).into(), listener).unwrap();
         let addr = server.local_addr().unwrap();
         let (tx, events) = mpsc::channel();
+        let (command_tx, commands) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = thread::spawn(move || {
-            server.run(&flag, |event| tx.send(event).unwrap()).unwrap();
+            server
+                .run(&flag, &commands, |event| tx.send(event).unwrap())
+                .unwrap();
         });
         Self {
             addr,
             identity,
             events,
+            commands: command_tx,
             stop,
             thread: Some(thread),
         }
@@ -135,4 +142,51 @@ fn pairing_fails_with_the_wrong_token() {
     let wrong = PairingToken::generate().unwrap();
     let result = Client::pair(&phone, &host.identity.public(), &wrong, host.addr);
     assert!(matches!(result, Err(Error::Timeout)));
+}
+
+#[test]
+fn pairing_can_be_opened_and_cancelled_while_running() {
+    let host = Host::start(&[]);
+    let phone = Identity::generate().unwrap();
+    let token = PairingToken::generate().unwrap();
+    let key = host.identity.public();
+
+    let early = Client::pair(&phone, &key, &token, host.addr);
+    assert!(matches!(early, Err(Error::Timeout)));
+
+    host.commands
+        .send(Command::StartPairing {
+            token: token.clone(),
+            ttl: Duration::from_secs(60),
+        })
+        .unwrap();
+    host.commands.send(Command::CancelPairing).unwrap();
+    let cancelled = Client::pair(&phone, &key, &token, host.addr);
+    assert!(matches!(cancelled, Err(Error::Timeout)));
+
+    host.commands
+        .send(Command::StartPairing {
+            token: token.clone(),
+            ttl: Duration::from_secs(60),
+        })
+        .unwrap();
+    Client::pair(&phone, &key, &token, host.addr).unwrap();
+    assert_eq!(host.next(), Event::Paired(phone.public()));
+}
+
+#[test]
+fn unpairing_while_running_disconnects_the_device() {
+    let phone = Identity::generate().unwrap();
+    let host = Host::start(&[phone.public()]);
+    let mut client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    client.send(b"hi").unwrap();
+    assert_eq!(host.next(), Event::Connected(phone.public()));
+    assert_eq!(host.next(), Event::Data(b"hi".to_vec()));
+
+    host.commands.send(Command::Unpair(phone.public())).unwrap();
+    assert_eq!(host.next(), Event::Disconnected);
+
+    let again = Client::connect(&phone, &host.identity.public(), host.addr);
+    assert!(matches!(again, Err(Error::Timeout)));
+    assert_eq!(host.next(), Event::Rejected(phone.public()));
 }
