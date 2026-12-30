@@ -58,6 +58,8 @@ class PadModel {
         buttons = if (pressed) buttons or mask else buttons and mask.inv()
     }
 
+    fun isPressed(mask: Int) = buttons and mask == mask
+
     fun setLeftTrigger(amount: Float) {
         leftTrigger = amount.coerceIn(0f, 1f)
     }
