@@ -1,0 +1,17 @@
+[package]
+name = "confey-client"
+description = "Phone-side logic for confey: discovery, pairing and gamepad input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+confey-net = { path = "../confey-net" }
+confey-proto = { path = "../confey-proto" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
