@@ -6,7 +6,7 @@ Turn your Android phone into a virtual Xbox 360 gamepad for your Windows PC, ove
 
 ## How it works
 
-1. `confey-host` runs on the PC and exposes a virtual Xbox 360 controller.
+1. The host (`confey-host-gui` window, or the `confey-host` command line) runs on the PC and exposes a virtual Xbox 360 controller.
 2. The Android app discovers the PC on the same network and pairs with it.
 3. Touches on the on-screen layout are sent to the PC as full gamepad state, encrypted.
 
@@ -43,6 +43,17 @@ Gradle builds the Rust core for every ABI and generates the Kotlin bindings itse
 
 ## Running the host (Windows)
 
+### Window
+
+`confey-host-gui` is the host with a window, built with Slint using its Material style. Start it, press **Pair new phone**, and scan the QR code with the confey app. The window shows the host status, the connected phone and the paired phones, where you can give each one a nickname or unpair it.
+
+- Closing the window hides it in the system tray. Quit from the tray menu, which also removes the virtual gamepad.
+- If the ViGEmBus driver is missing, the window explains how to install it and offers a Retry button.
+- On first run Windows Defender Firewall asks whether to allow confey on private networks. Allow it, or phones cannot reach the PC.
+- Build it for Windows with `cargo build -p confey-host-gui --release`. It is left out of the default workspace members so that `cargo` on Linux still works without Slint's system libraries. Cross-compiling from Linux or WSL works with `--target x86_64-pc-windows-gnu`.
+
+### Command line
+
 ```sh
 confey-host run --pair     # shows a QR code that lets one new phone pair
 confey-host run            # later runs: only paired phones can connect
@@ -70,3 +81,5 @@ cargo run -p confey-probe -- send --host-key <key printed by serve>
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The `confey-host-gui` binary links Slint under its GPL-3.0-only option, so that binary is distributed under GPLv3.

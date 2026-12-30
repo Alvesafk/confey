@@ -1,9 +1,18 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The GUI needs system libraries that the Linux dev box lacks; CI builds it with --workspace.
+default-members = [
+  "crates/confey-client",
+  "crates/confey-ffi",
+  "crates/confey-host",
+  "crates/confey-net",
+  "crates/confey-probe",
+  "crates/confey-proto",
+]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.85"

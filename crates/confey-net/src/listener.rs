@@ -95,8 +95,15 @@ impl Listener {
         self.paired.contains(key)
     }
 
-    pub fn unpair(&mut self, key: &PublicKey) -> bool {
-        self.paired.remove(key)
+    /// Forgets `key` and cuts its connection, so unpairing takes effect at once.
+    pub fn unpair(&mut self, key: &PublicKey) -> Vec<Event> {
+        self.paired.remove(key);
+        self.pending
+            .take_if(|pending| pending.session.peer() == *key);
+        match self.active.take_if(|active| active.session.peer() == *key) {
+            Some(_) => vec![Event::Disconnected],
+            None => Vec::new(),
+        }
     }
 
     pub fn handle_datagram(&mut self, from: SocketAddr, datagram: &[u8], now: Instant) -> Handled {
@@ -502,10 +509,32 @@ mod tests {
     }
 
     #[test]
+    fn unpairing_cuts_a_live_connection() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        let mut phone = connect(&mut listener, &phone_id, &host, now);
+        assert_eq!(
+            listener.unpair(&phone_id.public()),
+            vec![Event::Disconnected]
+        );
+        let packet = data(&mut phone, b"still here?");
+        assert_eq!(
+            listener.handle_datagram(addr(1000), &packet, now),
+            Handled::default()
+        );
+        assert!(
+            listener
+                .poll_timeout(now + Duration::from_secs(5))
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn unpairing_blocks_the_device_again() {
         let phone_id = Identity::generate().unwrap();
         let (mut listener, host) = host_pairing(&[&phone_id]);
-        assert!(listener.unpair(&phone_id.public()));
+        assert!(listener.unpair(&phone_id.public()).is_empty());
         let (_, init) = start(&phone_id, &host, b"");
         let handled = listener.handle_datagram(addr(1), &init, Instant::now());
         assert_eq!(handled.events, vec![Event::Rejected(phone_id.public())]);

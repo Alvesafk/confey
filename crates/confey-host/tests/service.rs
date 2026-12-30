@@ -2,13 +2,14 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use confey_host::service::{Options, serve};
+use confey_host::service::{HostEvent, Options, PAIRING_TTL, serve};
 use confey_host::{BackendError, InputBackend, Store};
-use confey_net::{Client, Identity, PairingToken, PublicKey};
+use confey_net::{Client, Command, Identity, PairingToken, PublicKey};
 use confey_proto::{Buttons, InputPacket, PadState};
 
 #[derive(Default)]
@@ -52,17 +53,30 @@ impl RunningHost {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let (commands, command_rx) = mpsc::channel();
+        if let Some(token) = pairing {
+            commands
+                .send(Command::StartPairing {
+                    token,
+                    ttl: PAIRING_TTL,
+                })
+                .unwrap();
+        }
         let thread = thread::spawn(move || {
             let options = Options {
                 bind: ([127, 0, 0, 1], 0).into(),
                 name: "confey-service-test".into(),
-                pairing,
             };
             serve(
                 &store,
                 backend,
                 options,
-                |addr, key| ready_tx.send((addr, *key)).unwrap(),
+                &command_rx,
+                |event| {
+                    if let HostEvent::Ready { addr, key } = event {
+                        ready_tx.send((addr, key)).unwrap();
+                    }
+                },
                 &flag,
             )
             .unwrap();

@@ -98,7 +98,8 @@ fn serve(port: u16, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     println!("listening on port {local_port}");
 
     let mut stats = Stats::default();
-    server.run(&AtomicBool::new(false), |event| match event {
+    let (_commands, rx) = std::sync::mpsc::channel();
+    server.run(&AtomicBool::new(false), &rx, |event| match event {
         Event::Connected(peer) => println!("connected: {}", peer.fingerprint()),
         Event::Rejected(peer) => println!("rejected: {}", peer.fingerprint()),
         Event::Paired(peer) => println!("paired: {}", peer.fingerprint()),
