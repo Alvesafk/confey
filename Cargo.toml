@@ -8,3 +8,4 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.85"
 publish = false
+repository = "https://github.com/Alvesafk/confey"
