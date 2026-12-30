@@ -28,6 +28,19 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Building the Android app
+
+Requirements: JDK 17 or newer, the Android SDK with NDK 28.2 and platform 37.1, Rust with the Android targets, and `cargo-ndk`.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --locked
+export ANDROID_HOME=~/android-sdk ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+cd android && ./gradlew :app:assembleDebug
+```
+
+Gradle builds the Rust core for every ABI and generates the Kotlin bindings itself. The APK ends up in `android/app/build/outputs/apk/debug/`. Install it with `adb install -r`.
+
 ## Running the host (Windows)
 
 ```sh
