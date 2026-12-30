@@ -3,5 +3,6 @@
 .idea/
 .vscode/
 local.properties
-/android/.gradle/
-/android/build/
+android/.gradle/
+android/.kotlin/
+android/**/build/
