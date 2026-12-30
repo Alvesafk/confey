@@ -2,7 +2,7 @@
 
 Turn your Android phone into a virtual Xbox 360 gamepad for your Windows PC, over the local network.
 
-> **Status:** early development. Nothing is usable yet.
+> **Status:** early development. Pairing and gamepad input work end to end on Windows and Android.
 
 ## How it works
 
