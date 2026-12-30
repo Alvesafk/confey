@@ -173,7 +173,8 @@ impl PadConnection {
         self.inner.is_alive()
     }
 
-    pub fn close(&self) {
+    /// Named `disconnect` because UniFFI already generates `close()` to free the object.
+    pub fn disconnect(&self) {
         self.inner.close();
     }
 }
