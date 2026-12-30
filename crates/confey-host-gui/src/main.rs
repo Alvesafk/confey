@@ -4,6 +4,9 @@
 
 use slint::ComponentHandle;
 
+#[allow(dead_code)]
+mod state;
+
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {

@@ -9,6 +9,8 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+confey-host = { path = "../confey-host" }
+confey-net = { path = "../confey-net" }
 slint = "1.19"
 qrcode = { version = "0.14", default-features = false }
 

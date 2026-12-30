@@ -1121,6 +1121,8 @@ dependencies = [
 name = "confey-host-gui"
 version = "0.1.0"
 dependencies = [
+ "confey-host",
+ "confey-net",
  "qrcode",
  "slint",
  "slint-build",
