@@ -3,12 +3,18 @@
 package app.confey
 
 import android.app.Application
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Process
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,13 +25,21 @@ import kotlinx.coroutines.withContext
 import uniffi.confey_ffi.Confey
 import uniffi.confey_ffi.DiscoveredPc
 import uniffi.confey_ffi.GamepadState
+import uniffi.confey_ffi.LinkState
 import uniffi.confey_ffi.PadConnection
 import uniffi.confey_ffi.SavedPc
 
 sealed interface Screen {
     data object Home : Screen
     data object Scan : Screen
-    data class Playing(val name: String) : Screen
+    data class Playing(val name: String, val reconnecting: Boolean = false) : Screen
+}
+
+/** The playing screen once the link reports [link]; null when the link is lost for good. */
+fun Screen.Playing.after(link: LinkState): Screen.Playing? = when (link) {
+    LinkState.CONNECTED -> copy(reconnecting = false)
+    LinkState.RECONNECTING -> copy(reconnecting = true)
+    LinkState.LOST -> null
 }
 
 data class UiState(
@@ -41,14 +55,38 @@ fun DiscoveredPc.matches(pc: SavedPc) = fingerprint.isNotEmpty() && pc.keyHex.st
 
 private const val DISCOVERY_MS = 2500u
 private const val INVITE_PREFIX = "confey://pair?"
+private const val LINK_POLL_MS = 250L
+
+/** Everything a running game holds, released together when it ends. */
+private class PlaySession(
+    private val connection: PadConnection,
+    private val job: Job,
+    private val resources: List<AutoCloseable>,
+) {
+    fun end() {
+        job.cancel()
+        resources.forEach { it.close() }
+        // Closing waits for a reconnect attempt in flight, which can take seconds, so keep it off the main thread.
+        thread(name = "confey-close") {
+            connection.disconnect()
+            connection.close()
+        }
+    }
+}
+
+/** Input leaves the phone on this thread, so the scheduler should not let UI work delay it. */
+private fun urgentThread(task: Runnable) = Thread({
+    // Running at normal priority beats not running, so a device that refuses is not an error.
+    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+    task.run()
+}, "confey-pad")
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(UiState())
     val ui = _ui.asStateFlow()
 
     private var confey: Confey? = null
-    private var connection: PadConnection? = null
-    private var session: Job? = null
+    private var session: PlaySession? = null
 
     // Only the latest state matters, and sockets must not be touched from the UI thread.
     private val outbox = Channel<GamepadState>(Channel.CONFLATED)
@@ -99,32 +137,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect(message: String? = null) {
-        session?.cancel()
+        session?.end()
         session = null
-        connection?.let {
-            it.disconnect()
-            it.close()
-        }
-        connection = null
         _ui.update { it.copy(screen = Screen.Home, message = message) }
         refresh()
     }
 
     private fun play(opened: PadConnection, name: String) {
-        connection = opened
-        _ui.update { it.copy(screen = Screen.Playing(name), message = null) }
-        session = viewModelScope.launch(Dispatchers.IO) {
-            launch {
+        val app = getApplication<Application>()
+        val sender = Executors.newSingleThreadExecutor(::urgentThread).asCoroutineDispatcher()
+        val job = viewModelScope.launch(Dispatchers.IO, CoroutineStart.LAZY) {
+            launch(sender) {
                 for (state in outbox) {
                     try {
                         opened.setState(state)
                     } catch (_: Exception) {
-                        // A dead link is detected by the isAlive watchdog below.
+                        // A lost link is detected by watchLink below.
                     }
                 }
             }
-            while (opened.isAlive()) delay(500)
-            withContext(Dispatchers.Main) { disconnect("Connection to the PC was lost.") }
+            watchLink(opened)
+        }
+        session = PlaySession(
+            opened,
+            job,
+            listOf(
+                sender,
+                WifiPlayLock(app.getSystemService(WifiManager::class.java)),
+                NetworkWatch(app.getSystemService(ConnectivityManager::class.java), opened::nudge),
+            ),
+        )
+        _ui.update { it.copy(screen = Screen.Playing(name), message = null) }
+        job.start()
+    }
+
+    private suspend fun watchLink(opened: PadConnection) {
+        while (true) {
+            delay(LINK_POLL_MS)
+            val playing = _ui.value.screen as? Screen.Playing ?: return
+            val next = playing.after(opened.linkState())
+            if (next == null) {
+                withContext(Dispatchers.Main) { disconnect("Connection to the PC was lost.") }
+                return
+            }
+            if (next != playing) _ui.update { if (it.screen == playing) it.copy(screen = next) else it }
         }
     }
 
@@ -160,10 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        connection?.let {
-            it.disconnect()
-            it.close()
-        }
+        session?.end()
         confey?.close()
     }
 }

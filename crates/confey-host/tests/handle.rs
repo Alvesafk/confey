@@ -57,7 +57,7 @@ fn a_phone_pairs_with_the_offer_and_can_be_unpaired() {
     assert_eq!(invite.host, host.key());
 
     let phone = Identity::generate().unwrap();
-    let mut client = Client::pair(&phone, &host.key(), &invite.token, host.addr()).unwrap();
+    let client = Client::pair(&phone, &host.key(), &invite.token, host.addr()).unwrap();
     assert_eq!(next(&events), HostEvent::Paired(phone.public()));
     let packet = InputPacket {
         seq: 0,

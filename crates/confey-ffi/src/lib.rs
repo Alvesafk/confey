@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use confey_client::{ClientError, ConfeyClient, Connection};
+use confey_client::{ClientError, ConfeyClient, Connection, Link};
 use confey_net::PublicKey;
 use confey_proto::{Buttons, PadState, Stick};
 
@@ -86,6 +86,26 @@ impl From<GamepadState> for PadState {
                 x: state.right_stick_x,
                 y: state.right_stick_y,
             },
+        }
+    }
+}
+
+/// Whether the pad currently reaches the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkState {
+    Connected,
+    /// The PC stopped answering; input is kept and the link retries on its own.
+    Reconnecting,
+    /// Reconnecting gave up or the connection was closed.
+    Lost,
+}
+
+impl From<Link> for LinkState {
+    fn from(link: Link) -> Self {
+        match link {
+            Link::Connected => Self::Connected,
+            Link::Reconnecting => Self::Reconnecting,
+            Link::Lost => Self::Lost,
         }
     }
 }
@@ -169,8 +189,13 @@ impl PadConnection {
         Ok(self.inner.set_state(state.into())?)
     }
 
-    pub fn is_alive(&self) -> bool {
-        self.inner.is_alive()
+    pub fn link_state(&self) -> LinkState {
+        self.inner.link().into()
+    }
+
+    /// Retries a lost link at once, e.g. when the phone's network comes back.
+    pub fn nudge(&self) {
+        self.inner.nudge();
     }
 
     /// Named `disconnect` because UniFFI already generates `close()` to free the object.
@@ -213,6 +238,13 @@ mod tests {
         assert_eq!((pad.left_trigger, pad.right_trigger), (1, 2));
         assert_eq!(pad.left_stick, Stick { x: -3, y: 4 });
         assert_eq!(pad.right_stick, Stick { x: 5, y: -6 });
+    }
+
+    #[test]
+    fn link_states_map_one_to_one() {
+        assert_eq!(LinkState::from(Link::Connected), LinkState::Connected);
+        assert_eq!(LinkState::from(Link::Reconnecting), LinkState::Reconnecting);
+        assert_eq!(LinkState::from(Link::Lost), LinkState::Lost);
     }
 
     #[test]

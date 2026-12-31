@@ -116,7 +116,7 @@ impl Drop for RunningHost {
     }
 }
 
-fn press(client: &mut Client, seq: u32, buttons: Buttons) {
+fn press(client: &Client, seq: u32, buttons: Buttons) {
     let packet = InputPacket {
         seq,
         timestamp_us: 0,
@@ -136,8 +136,8 @@ fn paired_phone_drives_the_pad_and_pairing_survives_a_restart() {
     let token = PairingToken::generate().unwrap();
 
     let mut host = RunningHost::start(dir.path(), Some(token.clone()));
-    let mut client = Client::pair(&phone, &host.key, &token, host.addr).unwrap();
-    press(&mut client, 0, Buttons::A);
+    let client = Client::pair(&phone, &host.key, &token, host.addr).unwrap();
+    press(&client, 0, Buttons::A);
     host.wait_for("A pressed on the pad", |pad| {
         pad.plugged && pad.last.is_some_and(|s| s.buttons == Buttons::A)
     });
@@ -153,8 +153,8 @@ fn paired_phone_drives_the_pad_and_pairing_survives_a_restart() {
         host.key, host_key,
         "host keeps its identity across restarts"
     );
-    let mut client = Client::connect(&phone, &host.key, host.addr).unwrap();
-    press(&mut client, 0, Buttons::B);
+    let client = Client::connect(&phone, &host.key, host.addr).unwrap();
+    press(&client, 0, Buttons::B);
     host.wait_for("B pressed after restart", |pad| {
         pad.last.is_some_and(|s| s.buttons == Buttons::B)
     });

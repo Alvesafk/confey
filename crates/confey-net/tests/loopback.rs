@@ -80,7 +80,7 @@ impl Drop for Host {
 fn input_reaches_the_host_and_silence_disconnects() {
     let phone = Identity::generate().unwrap();
     let host = Host::start(&[phone.public()]);
-    let mut client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
 
     client.send(b"one").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
@@ -104,13 +104,13 @@ fn unpaired_device_cannot_connect() {
 fn client_reconnects_after_a_timeout() {
     let phone = Identity::generate().unwrap();
     let host = Host::start(&[phone.public()]);
-    let mut first = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let first = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     first.send(b"a").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
     assert_eq!(host.next(), Event::Data(b"a".to_vec()));
     assert_eq!(host.next(), Event::Disconnected);
 
-    let mut second = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let second = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     second.send(b"b").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
     assert_eq!(host.next(), Event::Data(b"b".to_vec()));
@@ -122,14 +122,14 @@ fn pairing_with_the_token_lets_the_device_reconnect_later() {
     let host = Host::start_pairing(&[], Some(&token));
     let phone = Identity::generate().unwrap();
 
-    let mut paired = Client::pair(&phone, &host.identity.public(), &token, host.addr).unwrap();
+    let paired = Client::pair(&phone, &host.identity.public(), &token, host.addr).unwrap();
     assert_eq!(host.next(), Event::Paired(phone.public()));
     paired.send(b"hello").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
     assert_eq!(host.next(), Event::Data(b"hello".to_vec()));
     assert_eq!(host.next(), Event::Disconnected);
 
-    let mut again = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let again = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     again.send(b"again").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
 }
@@ -178,7 +178,7 @@ fn pairing_can_be_opened_and_cancelled_while_running() {
 fn unpairing_while_running_disconnects_the_device() {
     let phone = Identity::generate().unwrap();
     let host = Host::start(&[phone.public()]);
-    let mut client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     client.send(b"hi").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
     assert_eq!(host.next(), Event::Data(b"hi".to_vec()));
@@ -195,17 +195,25 @@ fn unpairing_while_running_disconnects_the_device() {
 fn host_send_reaches_the_connected_phone() {
     let phone = Identity::generate().unwrap();
     let host = Host::start(&[phone.public()]);
-    let mut client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     client.send(b"hi").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));
 
     host.commands
         .send(Command::Send(b"rumble".to_vec()))
         .unwrap();
-    assert_eq!(
-        client.recv(EVENT_WAIT).unwrap().as_deref(),
-        Some(&b"rumble"[..])
-    );
+    // The host also acks the phone's data with empty payloads, which are not what this asserts.
+    let deadline = std::time::Instant::now() + EVENT_WAIT;
+    let message = loop {
+        let wait = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .max(Duration::from_millis(1));
+        match client.recv(wait).unwrap() {
+            Some(payload) if payload.is_empty() => continue,
+            other => break other,
+        }
+    };
+    assert_eq!(message.as_deref(), Some(&b"rumble"[..]));
 }
 
 #[test]
@@ -214,7 +222,7 @@ fn host_send_with_nobody_connected_is_dropped() {
     let host = Host::start(&[phone.public()]);
     host.commands.send(Command::Send(b"lost".to_vec())).unwrap();
 
-    let mut client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
     assert_eq!(client.recv(Duration::from_millis(100)).unwrap(), None);
     client.send(b"hi").unwrap();
     assert_eq!(host.next(), Event::Connected(phone.public()));

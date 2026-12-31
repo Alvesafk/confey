@@ -17,6 +17,9 @@ use crate::wire::{self, DATA, HANDSHAKE_INIT, HANDSHAKE_REPLY};
 /// Silence longer than this ends the connection.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// The connected phone gets an empty sealed datagram at most this often, so it can tell the host is still there.
+pub const ACK_INTERVAL: Duration = Duration::from_millis(100);
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     /// A device finished the handshake and sent its first valid datagram.
@@ -42,6 +45,21 @@ struct Active {
     session: Session,
     addr: SocketAddr,
     last_received: Instant,
+    last_ack: Option<Instant>,
+}
+
+impl Active {
+    fn ack(&mut self, now: Instant) -> Option<Vec<u8>> {
+        if self
+            .last_ack
+            .is_some_and(|last| now.saturating_duration_since(last) < ACK_INTERVAL)
+        {
+            return None;
+        }
+        let sealed = self.session.seal(&[]).ok()?;
+        self.last_ack = Some(now);
+        Some(wire::frame(DATA, &sealed))
+    }
 }
 
 struct Pending {
@@ -187,7 +205,7 @@ impl Listener {
             active.addr = from;
             active.last_received = now;
             return Handled {
-                reply: None,
+                reply: active.ack(now),
                 events: vec![Event::Data(payload)],
             };
         }
@@ -203,13 +221,14 @@ impl Listener {
             return Handled::default();
         };
         let peer = pending.session.peer();
-        self.active = Some(Active {
+        let active = self.active.insert(Active {
             session: pending.session,
             addr: pending.addr,
             last_received: now,
+            last_ack: None,
         });
         Handled {
-            reply: None,
+            reply: active.ack(now),
             events: vec![Event::Connected(peer), Event::Data(payload)],
         }
     }
@@ -408,6 +427,86 @@ mod tests {
             let handled = listener.handle_datagram(addr(1000 + round), &packet, now);
             assert_eq!(handled.events.last(), Some(&Event::Data(b"hi".to_vec())));
         }
+    }
+
+    #[test]
+    fn first_data_gets_an_empty_ack_the_phone_can_open() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        let (pending, init) = start(&phone_id, &host, b"");
+        let reply = listener
+            .handle_datagram(addr(1000), &init, now)
+            .reply
+            .unwrap();
+        let mut phone = finish(pending, &reply);
+        let packet = data(&mut phone, b"press A");
+
+        let ack = listener
+            .handle_datagram(addr(1000), &packet, now)
+            .reply
+            .expect("first data is acked");
+        assert_eq!(ack[0], DATA);
+        assert_eq!(phone.session.open(&ack[1..]).unwrap(), b"");
+    }
+
+    #[test]
+    fn acks_are_sent_at_most_once_per_interval() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        let mut phone = connect(&mut listener, &phone_id, &host, now);
+
+        let soon = now + ACK_INTERVAL - Duration::from_millis(1);
+        let packet = data(&mut phone, b"soon");
+        let handled = listener.handle_datagram(addr(1000), &packet, soon);
+        assert_eq!(handled.events, vec![Event::Data(b"soon".to_vec())]);
+        assert_eq!(handled.reply, None);
+
+        let later = now + ACK_INTERVAL;
+        let packet = data(&mut phone, b"later");
+        let ack = listener
+            .handle_datagram(addr(1000), &packet, later)
+            .reply
+            .expect("acked again after the interval");
+        assert_eq!(phone.session.open(&ack[1..]).unwrap(), b"");
+    }
+
+    #[test]
+    fn senders_without_an_active_session_get_no_ack() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        let (pending, init) = start(&phone_id, &host, b"");
+        let reply = listener
+            .handle_datagram(addr(1000), &init, now)
+            .reply
+            .unwrap();
+        let mut phone = finish(pending, &reply);
+
+        let packet = data(&mut phone, b"wrong port");
+        assert_eq!(
+            listener.handle_datagram(addr(2000), &packet, now),
+            Handled::default(),
+            "a pending session only counts from its own address"
+        );
+        assert_eq!(
+            listener.handle_datagram(addr(1000), &[DATA, 0, 1, 2], now),
+            Handled::default(),
+            "garbage from the pending address is not acked"
+        );
+
+        let other_host = Identity::generate().unwrap();
+        let intruder_id = Identity::generate().unwrap();
+        let mut intruder_listener =
+            Listener::new(other_host.clone(), [intruder_id.public()], TIMEOUT);
+        let mut intruder = connect(&mut intruder_listener, &intruder_id, &other_host, now);
+        let packet = data(&mut intruder, b"let me in");
+        assert_eq!(
+            listener.handle_datagram(addr(3000), &packet, now),
+            Handled::default(),
+            "an unpaired device is not acked"
+        );
     }
 
     const PAIRING_TTL: Duration = Duration::from_secs(120);

@@ -256,7 +256,7 @@ impl Echoes {
 
 /// Waits in `recv` until `deadline`, timing every echo that arrives meanwhile.
 fn collect_until(
-    client: &mut Client,
+    client: &Client,
     deadline: Instant,
     echoes: &mut Echoes,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -287,7 +287,7 @@ fn send(options: &SendOptions) -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("connecting to {addr}");
     let identity = Identity::generate()?;
-    let mut client = match options.token {
+    let client = match options.token {
         Some(token) => Client::pair(&identity, &host, &PairingToken::from_hex(token)?, addr)?,
         None => Client::connect(&identity, &host, addr)?,
     };
@@ -297,7 +297,7 @@ fn send(options: &SendOptions) -> Result<(), Box<dyn std::error::Error>> {
     let mut echoes = Echoes::new(total as usize);
     let start = Instant::now();
     for seq in 0..total as u32 {
-        collect_until(&mut client, start + interval * seq, &mut echoes)?;
+        collect_until(&client, start + interval * seq, &mut echoes)?;
         let elapsed = start.elapsed().as_secs_f32();
         let mut state = PadState::default();
         state
@@ -317,7 +317,7 @@ fn send(options: &SendOptions) -> Result<(), Box<dyn std::error::Error>> {
         echoes.mark_sent(seq, Instant::now());
         client.send(&payload)?;
     }
-    collect_until(&mut client, Instant::now() + options.grace, &mut echoes)?;
+    collect_until(&client, Instant::now() + options.grace, &mut echoes)?;
 
     let rtts = echoes.by_seq();
     if let Some(path) = &options.csv {
