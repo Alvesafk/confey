@@ -6,13 +6,23 @@ import android.app.Activity
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +37,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,7 +63,7 @@ private fun faceColor(label: String) = when (label) {
 }
 
 @Composable
-fun ControllerScreen(onState: (GamepadState) -> Unit, onExit: () -> Unit) {
+fun ControllerScreen(reconnecting: Boolean, onState: (GamepadState) -> Unit, onExit: () -> Unit) {
     val view = LocalView.current
     val pad = remember { PadModel() }
     val controller = remember {
@@ -91,35 +102,56 @@ fun ControllerScreen(onState: (GamepadState) -> Unit, onExit: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    Canvas(
-        Modifier
-            .fillMaxSize()
-            .onSizeChanged { controller.setControls(defaultLayout(it.width.toFloat(), it.height.toFloat())) }
-            .pointerInput(controller) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        var changed = false
-                        for (touch in event.changes) {
-                            val id = touch.id.value
-                            val at = touch.position
-                            changed = when {
-                                !touch.previousPressed && touch.pressed -> controller.pointerDown(id, at.x, at.y)
-                                touch.previousPressed && !touch.pressed -> controller.pointerUp(id)
-                                touch.pressed -> controller.pointerMove(id, at.x, at.y)
-                                else -> false
-                            } || changed
-                            touch.consume()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .onSizeChanged { controller.setControls(defaultLayout(it.width.toFloat(), it.height.toFloat())) }
+                .pointerInput(controller) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            var changed = false
+                            for (touch in event.changes) {
+                                val id = touch.id.value
+                                val at = touch.position
+                                changed = when {
+                                    !touch.previousPressed && touch.pressed -> controller.pointerDown(id, at.x, at.y)
+                                    touch.previousPressed && !touch.pressed -> controller.pointerUp(id)
+                                    touch.pressed -> controller.pointerMove(id, at.x, at.y)
+                                    else -> false
+                                } || changed
+                                touch.consume()
+                            }
+                            if (changed) onState(pad.snapshot())
+                            redraw++
                         }
-                        if (changed) onState(pad.snapshot())
-                        redraw++
                     }
-                }
-            },
+                },
+        ) {
+            redraw.let { }
+            drawBackground()
+            defaultLayout(size.width, size.height).forEach { drawControl(it, controller, measurer) }
+        }
+        if (reconnecting) {
+            // Just below Back and Start, in a gap of the default layout.
+            ReconnectingBanner(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * 0.18f))
+        }
+    }
+}
+
+/** Has no pointer input of its own, so touches on it still reach the pad underneath. */
+@Composable
+private fun ReconnectingBanner(modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .background(colors.surfaceContainerHigh.copy(alpha = 0.9f), RoundedCornerShape(50))
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        redraw.let { }
-        drawBackground()
-        defaultLayout(size.width, size.height).forEach { drawControl(it, controller, measurer) }
+        Text("Reconnecting…", color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(Modifier.padding(top = 6.dp).width(120.dp))
     }
 }
 

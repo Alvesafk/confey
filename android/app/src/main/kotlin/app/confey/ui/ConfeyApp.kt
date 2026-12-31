@@ -16,7 +16,7 @@ fun ConfeyApp(model: AppViewModel) {
     val state by model.ui.collectAsState()
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface {
-            when (state.screen) {
+            when (val screen = state.screen) {
                 Screen.Home -> HomeScreen(
                     state = state,
                     onConnect = model::connectTo,
@@ -25,7 +25,11 @@ fun ConfeyApp(model: AppViewModel) {
                     onRefresh = model::refresh,
                 )
                 Screen.Scan -> ScanScreen(onCode = model::pairWith, onCancel = model::cancelScan)
-                is Screen.Playing -> ControllerScreen(onState = model::send, onExit = { model.disconnect() })
+                is Screen.Playing -> ControllerScreen(
+                    reconnecting = screen.reconnecting,
+                    onState = model::send,
+                    onExit = { model.disconnect() },
+                )
             }
         }
     }
