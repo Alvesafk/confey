@@ -14,5 +14,8 @@ confey-net = { path = "../confey-net" }
 slint = "1.19"
 qrcode = { version = "0.14", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
+
 [build-dependencies]
 slint-build = "1.19"
