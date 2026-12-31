@@ -15,6 +15,13 @@ use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
 slint::include_modules!();
 
+/// Passed by the autostart entry so the window stays in the tray at sign-in.
+const MINIMIZED_FLAG: &str = "--minimized";
+
+fn started_minimized() -> bool {
+    std::env::args().any(|arg| arg == MINIMIZED_FLAG)
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let _guard = match single_instance::claim(single_instance::default_addr(), request_show) {
         Claim::AlreadyRunning => return Ok(()),
@@ -50,7 +57,9 @@ fn main() -> Result<(), slint::PlatformError> {
         with_app(App::tick);
     });
 
-    window.show()?;
+    if !started_minimized() {
+        window.show()?;
+    }
     app::install(screen);
     with_app(App::start);
     let result = slint::run_event_loop_until_quit();
