@@ -1,4 +1,4 @@
-import { Button, LineEdit, Palette, ScrollView, Switch } from "std-widgets.slint";
+import { BrandButton, BrandScrollView, BrandSwitch, BrandTextField, Theme } from "widgets.slint";
 
 export enum StatusKind {
     starting,
@@ -21,18 +21,20 @@ export struct DeviceRow {
 component Card inherits Rectangle {
     in property <string> title;
 
-    background: Palette.alternate-background;
-    border-radius: 12px;
+    background: Theme.surface;
+    border-radius: Theme.card-radius;
 
     VerticalLayout {
-        padding: 16px;
+        padding: Theme.inset;
         spacing: 10px;
 
         Text {
             text: root.title;
-            font-size: 16px;
-            font-weight: 600;
-            color: Palette.alternate-foreground;
+            font-family: Theme.title-font;
+            font-size: 18px;
+            font-weight: 700;
+            color: Theme.text;
+            wrap: word-wrap;
         }
 
         @children
@@ -41,19 +43,22 @@ component Card inherits Rectangle {
 
 component Body inherits Text {
     wrap: word-wrap;
-    font-size: 14px;
-    color: Palette.alternate-foreground;
+    color: Theme.text-secondary;
 }
 
-component DeviceItem inherits Rectangle {
+component Caption inherits Body {
+    font-size: 12px;
+    color: Theme.caption;
+}
+
+// A layout, so that a wrapped name makes the row taller.
+component DeviceItem inherits VerticalLayout {
     in property <string> name;
     in property <string> nickname;
     callback rename(string);
     callback unpair();
 
     property <bool> editing: false;
-
-    min-height: 44px;
 
     if !root.editing: HorizontalLayout {
         spacing: 8px;
@@ -65,12 +70,12 @@ component DeviceItem inherits Rectangle {
             horizontal-stretch: 1;
         }
 
-        Button {
+        BrandButton {
             text: "Rename";
             clicked => { root.editing = true; }
         }
 
-        Button {
+        BrandButton {
             text: "Unpair";
             clicked => { root.unpair(); }
         }
@@ -80,10 +85,9 @@ component DeviceItem inherits Rectangle {
         spacing: 8px;
         alignment: stretch;
 
-        edit := LineEdit {
+        edit := BrandTextField {
             text: root.nickname;
-            placeholder-text: "Nickname";
-            horizontal-stretch: 1;
+            placeholder: "Nickname";
             init => { self.focus(); }
             accepted(text) => {
                 root.rename(text);
@@ -91,7 +95,7 @@ component DeviceItem inherits Rectangle {
             }
         }
 
-        Button {
+        BrandButton {
             text: "Save";
             primary: true;
             clicked => {
@@ -100,7 +104,7 @@ component DeviceItem inherits Rectangle {
             }
         }
 
-        Button {
+        BrandButton {
             text: "Cancel";
             clicked => { root.editing = false; }
         }
@@ -113,7 +117,7 @@ component CaptionButton inherits Rectangle {
 
     width: 46px;
     background: area.has-hover
-        ? (root.danger ? #c42b1c : Palette.foreground.with-alpha(0.12))
+        ? (root.danger ? Theme.close-hover : Theme.hover)
         : transparent;
 
     @children
@@ -124,7 +128,6 @@ component CaptionButton inherits Rectangle {
 }
 
 component TitleBar inherits Rectangle {
-    in property <string> title;
     in property <bool> maximized;
     callback minimize();
     callback toggle-maximize();
@@ -134,15 +137,21 @@ component TitleBar inherits Rectangle {
 
     WindowMoveArea {
         HorizontalLayout {
-            padding-left: 16px;
+            padding-left: Theme.inset;
 
-            Text {
-                text: root.title;
-                font-size: 13px;
-                font-weight: 600;
-                color: Palette.foreground;
-                vertical-alignment: center;
+            Rectangle {
                 horizontal-stretch: 1;
+
+                Image {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    // The horizontal logo must stay at least 120px wide.
+                    width: 128px;
+                    height: self.width * self.source.height / self.source.width;
+                    source: @image-url("../../../assets/brand/confey-logo-horizontal-on-dark.svg");
+                    accessible-role: image;
+                    accessible-label: "Confey";
+                }
             }
 
             CaptionButton {
@@ -150,7 +159,7 @@ component TitleBar inherits Rectangle {
                 Rectangle {
                     width: 10px;
                     height: 1px;
-                    background: Palette.foreground;
+                    background: Theme.text;
                 }
             }
 
@@ -160,7 +169,7 @@ component TitleBar inherits Rectangle {
                     width: 10px;
                     height: 10px;
                     border-width: 1px;
-                    border-color: Palette.foreground;
+                    border-color: Theme.text;
                     border-radius: root.maximized ? 2px : 0px;
                 }
             }
@@ -172,7 +181,7 @@ component TitleBar inherits Rectangle {
                     width: 10px;
                     height: 10px;
                     commands: "M 0 0 L 10 10 M 10 0 L 0 10";
-                    stroke: Palette.foreground;
+                    stroke: Theme.text;
                     stroke-width: 1px;
                 }
             }
@@ -183,6 +192,8 @@ component TitleBar inherits Rectangle {
 export component MainWindow inherits Window {
     title: "Confey";
     icon: @image-url("../../../assets/brand/confey-icon-256.png");
+    default-font-family: Theme.body-font;
+    default-font-size: 14px;
     no-frame: true;
     resize-border-width: 6px;
     background: transparent;
@@ -211,22 +222,21 @@ export component MainWindow inherits Window {
     callback close-window();
 
     Rectangle {
-        background: Palette.background;
+        background: Theme.background;
         border-radius: root.maximized ? 0px : 12px;
         border-width: root.maximized ? 0px : 1px;
-        border-color: Palette.border;
+        border-color: Theme.outline;
         clip: true;
 
         VerticalLayout {
             TitleBar {
-                title: root.title;
                 maximized: root.maximized;
                 minimize => { root.minimized = true; }
                 toggle-maximize => { root.maximized = !root.maximized; }
                 close => { root.close-window(); }
             }
 
-            ScrollView {
+            BrandScrollView {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 12px;
@@ -236,17 +246,21 @@ export component MainWindow inherits Window {
                         title: root.status-title;
 
                         if root.status-kind == StatusKind.driver-missing: Body {
-                            text: "confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry.";
+                            text: "Confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry.";
                         }
 
                         if root.status-detail != "": Body {
                             text: root.status-detail;
                         }
 
-                        if root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed: Button {
-                            text: "Retry";
-                            primary: true;
-                            clicked => { root.retry(); }
+                        if root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed: HorizontalLayout {
+                            alignment: start;
+
+                            BrandButton {
+                                text: "Retry";
+                                primary: true;
+                                clicked => { root.retry(); }
+                            }
                         }
                     }
 
@@ -262,7 +276,7 @@ export component MainWindow inherits Window {
                         title: "Pair a new phone";
 
                         if root.offer-kind == OfferKind.none: Body {
-                            text: "Open confey on your phone and scan the code that appears here.";
+                            text: "Open Confey on your phone and scan the code that appears here.";
                         }
 
                         if root.offer-kind == OfferKind.active: VerticalLayout {
@@ -270,8 +284,8 @@ export component MainWindow inherits Window {
 
                             Rectangle {
                                 height: 264px;
-                                background: white;
-                                border-radius: 8px;
+                                background: Theme.qr-paper;
+                                border-radius: Theme.card-radius - Theme.inset;
 
                                 Image {
                                     source: root.qr;
@@ -296,14 +310,14 @@ export component MainWindow inherits Window {
                             spacing: 8px;
                             alignment: start;
 
-                            if root.offer-kind != OfferKind.active: Button {
+                            if root.offer-kind != OfferKind.active: BrandButton {
                                 text: root.offer-kind == OfferKind.expired ? "Get a fresh code" : "Pair new phone";
                                 primary: true;
                                 enabled: root.status-kind == StatusKind.running;
                                 clicked => { root.pair(); }
                             }
 
-                            if root.offer-kind != OfferKind.none: Button {
+                            if root.offer-kind != OfferKind.none: BrandButton {
                                 text: "Cancel";
                                 clicked => { root.cancel-pairing(); }
                             }
@@ -337,8 +351,8 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                             }
 
-                            Switch {
-                                accessible-label: "Start with Windows";
+                            BrandSwitch {
+                                label: "Start with Windows";
                                 checked <=> root.autostart;
                                 toggled => { root.autostart-toggled(self.checked); }
                             }
@@ -352,16 +366,14 @@ export component MainWindow inherits Window {
                             text: "Nothing yet.";
                         }
 
-                        for line in root.log: Body {
+                        for line in root.log: Caption {
                             text: line;
                             font-size: 13px;
                         }
                     }
 
-                    Body {
-                        text: "The first time confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
-                        font-size: 12px;
-                        color: Palette.foreground;
+                    Caption {
+                        text: "The first time Confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
                     }
                 }
             }

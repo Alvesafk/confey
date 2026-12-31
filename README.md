@@ -53,7 +53,7 @@ If Wi-Fi drops or the host app restarts mid-game, the phone shows **Reconnecting
 
 ### Window
 
-`confey-host-gui` is the host with a window, built with Slint using its Material style. Start it, press **Pair new phone**, and scan the QR code with the Confey app. The window shows the host status, the connected phone and the paired phones, where you can give each one a nickname or unpair it.
+`confey-host-gui` is the host with a window, built with Slint. Start it, press **Pair new phone**, and scan the QR code with the Confey app. The window shows the host status, the connected phone and the paired phones, where you can give each one a nickname or unpair it.
 
 - Closing the window hides it in the system tray. Quit from the tray menu, which also removes the virtual gamepad.
 - If the ViGEmBus driver is missing, the window explains how to install it and offers a Retry button.
