@@ -15,15 +15,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { ConfeyApp(model) }
-        if (savedInstanceState == null) handle(intent)
+        handle(intent, restored = savedInstanceState != null)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handle(intent)
+        handle(intent, restored = false)
     }
 
-    private fun handle(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(model::pairWith)
+    private fun handle(intent: Intent, restored: Boolean) {
+        inviteToPair(intent.action, intent.dataString, intent.flags, restored)?.let(model::pairWith)
     }
 }
+
+/**
+ * The pairing link a launch asks for. A recreated activity and a relaunch from Recents hand
+ * over an intent that was already used, and an invite only works once.
+ */
+internal fun inviteToPair(action: String?, data: String?, flags: Int, restored: Boolean): String? =
+    data.takeIf {
+        action == Intent.ACTION_VIEW && !restored && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+    }
