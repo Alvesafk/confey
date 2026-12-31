@@ -16,29 +16,7 @@ export enum OfferKind {
 export struct DeviceRow {
     name: string,
     nickname: string,
-}
-
-component Card inherits Rectangle {
-    in property <string> title;
-
-    background: Theme.surface;
-    border-radius: Theme.card-radius;
-
-    VerticalLayout {
-        padding: Theme.inset;
-        spacing: 10px;
-
-        Text {
-            text: root.title;
-            font-family: Theme.title-font;
-            font-size: 18px;
-            font-weight: 700;
-            color: Theme.text;
-            wrap: word-wrap;
-        }
-
-        @children
-    }
+    connected: bool,
 }
 
 component Body inherits Text {
@@ -51,43 +29,94 @@ component Caption inherits Body {
     color: Theme.caption;
 }
 
+component Title inherits Text {
+    wrap: word-wrap;
+    color: Theme.text;
+    font-family: Theme.title-font;
+    font-size: 22px;
+    font-weight: 800;
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.outline;
+}
+
+component Dot inherits Rectangle {
+    in property <bool> on;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.on ? Theme.accent : Theme.caption;
+}
+
 // A layout, so that a wrapped name makes the row taller.
 component DeviceItem inherits VerticalLayout {
     in property <string> name;
     in property <string> nickname;
+    in property <bool> connected;
     callback rename(string);
     callback unpair();
 
     property <bool> editing: false;
 
+    padding-top: 12px;
+    padding-bottom: 12px;
+
     if !root.editing: HorizontalLayout {
         spacing: 8px;
-        alignment: stretch;
 
-        Body {
-            text: root.name;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
             horizontal-stretch: 1;
+
+            Body {
+                text: root.name;
+                color: Theme.text;
+                font-weight: 500;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    Dot { on: root.connected; }
+                }
+
+                Caption {
+                    text: root.connected ? "Connected" : "Paired";
+                    wrap: no-wrap;
+                }
+            }
         }
 
-        BrandButton {
-            text: "Rename";
-            clicked => { root.editing = true; }
+        VerticalLayout {
+            alignment: center;
+            BrandButton {
+                text: "Rename";
+                clicked => { root.editing = true; }
+            }
         }
 
-        BrandButton {
-            text: "Unpair";
-            clicked => { root.unpair(); }
+        VerticalLayout {
+            alignment: center;
+            BrandButton {
+                text: "Unpair";
+                clicked => { root.unpair(); }
+            }
         }
     }
 
     if root.editing: HorizontalLayout {
         spacing: 8px;
-        alignment: stretch;
 
         edit := BrandTextField {
             text: root.nickname;
             placeholder: "Nickname";
+            horizontal-stretch: 1;
             init => { self.focus(); }
             accepted(text) => {
                 root.rename(text);
@@ -108,6 +137,71 @@ component DeviceItem inherits VerticalLayout {
             text: "Cancel";
             clicked => { root.editing = false; }
         }
+    }
+}
+
+// The header of a collapsible section. The summary says what is inside while it is closed.
+component Disclosure inherits Rectangle {
+    in property <string> text;
+    in property <string> summary;
+    in-out property <bool> open;
+
+    height: 52px;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.open = !root.open; }
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: root.text;
+            color: focus.has-focus ? Theme.accent : Theme.text;
+            font-family: Theme.title-font;
+            font-size: 18px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.open ? "" : root.summary;
+            color: Theme.caption;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Path {
+                width: 16px;
+                height: 16px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: root.open ? "M 5 9 L 12 16 L 19 9" : "M 9 5 L 16 12 L 9 19";
+                stroke: Theme.caption;
+                stroke-width: 1.6px;
+                fill: transparent;
+            }
+        }
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.open = !root.open;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        clicked => { root.open = !root.open; }
     }
 }
 
@@ -197,10 +291,10 @@ export component MainWindow inherits Window {
     no-frame: true;
     resize-border-width: 6px;
     background: transparent;
-    min-width: 420px;
-    min-height: 480px;
-    preferred-width: 480px;
-    preferred-height: 760px;
+    min-width: 760px;
+    min-height: 580px;
+    preferred-width: 840px;
+    preferred-height: 580px;
 
     in property <StatusKind> status-kind: StatusKind.starting;
     in property <string> status-title;
@@ -221,6 +315,12 @@ export component MainWindow inherits Window {
     callback autostart-toggled(bool);
     callback close-window();
 
+    property <bool> settings-open;
+    property <bool> events-open;
+    property <bool> problem: root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed;
+    property <bool> pairing: !root.problem && root.offer-kind != OfferKind.none;
+    property <bool> code-shown: !root.problem && root.offer-kind == OfferKind.active;
+
     Rectangle {
         background: Theme.background;
         border-radius: root.maximized ? 0px : 12px;
@@ -236,117 +336,171 @@ export component MainWindow inherits Window {
                 close => { root.close-window(); }
             }
 
-            BrandScrollView {
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    alignment: start;
+            HorizontalLayout {
+                Rectangle {
+                    width: 344px;
+                    background: Theme.surface;
 
-                    Card {
-                        title: root.status-title;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 12px;
 
-                        if root.status-kind == StatusKind.driver-missing: Body {
-                            text: "Confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry.";
-                        }
-
-                        if root.status-detail != "": Body {
-                            text: root.status-detail;
-                        }
-
-                        if root.status-kind == StatusKind.driver-missing || root.status-kind == StatusKind.failed: HorizontalLayout {
-                            alignment: start;
-
-                            BrandButton {
-                                text: "Retry";
-                                primary: true;
-                                clicked => { root.retry(); }
-                            }
-                        }
-                    }
-
-                    Card {
-                        title: "Phone";
-
-                        Body {
-                            text: root.connected-name != "" ? root.connected-name : "No phone connected";
-                        }
-                    }
-
-                    Card {
-                        title: "Pair a new phone";
-
-                        if root.offer-kind == OfferKind.none: Body {
-                            text: "Open Confey on your phone and scan the code that appears here.";
-                        }
-
-                        if root.offer-kind == OfferKind.active: VerticalLayout {
+                        HorizontalLayout {
+                            alignment: center;
                             spacing: 8px;
 
-                            Rectangle {
-                                height: 264px;
-                                background: Theme.qr-paper;
-                                border-radius: Theme.card-radius - Theme.inset;
+                            VerticalLayout {
+                                alignment: center;
+                                Dot { on: root.status-kind == StatusKind.running; }
+                            }
+
+                            Caption {
+                                text: root.status-kind == StatusKind.running ? root.status-title + ". " + root.status-detail
+                                    : root.problem ? "Not running" : root.status-title;
+                                wrap: no-wrap;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            vertical-stretch: 1;
+
+                            if !root.problem && !root.code-shown: HorizontalLayout {
+                                alignment: center;
 
                                 Image {
-                                    source: root.qr;
-                                    width: 240px;
-                                    height: 240px;
-                                    image-fit: contain;
-                                    image-rendering: pixelated;
+                                    source: @image-url("../../../assets/brand/confey-icon-256.png");
+                                    width: 176px;
+                                    height: 176px;
                                 }
                             }
 
-                            Body {
-                                text: "Expires in \{root.countdown}";
+                            if root.code-shown: HorizontalLayout {
+                                alignment: center;
+
+                                Rectangle {
+                                    width: 232px;
+                                    height: 232px;
+                                    background: Theme.qr-paper;
+                                    border-radius: 20px;
+
+                                    Image {
+                                        source: root.qr;
+                                        width: 208px;
+                                        height: 208px;
+                                        image-fit: contain;
+                                        image-rendering: pixelated;
+                                    }
+                                }
+                            }
+
+                            Title {
+                                text: root.problem ? root.status-title
+                                    : root.code-shown ? "Scan to pair"
+                                    : root.pairing ? "Code expired"
+                                    : root.connected-name != "" ? root.connected-name : "No phone connected";
                                 horizontal-alignment: center;
                             }
-                        }
 
-                        if root.offer-kind == OfferKind.expired: Body {
-                            text: "Expired";
-                        }
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-
-                            if root.offer-kind != OfferKind.active: BrandButton {
-                                text: root.offer-kind == OfferKind.expired ? "Get a fresh code" : "Pair new phone";
-                                primary: true;
-                                enabled: root.status-kind == StatusKind.running;
-                                clicked => { root.pair(); }
+                            Body {
+                                text: root.status-kind == StatusKind.driver-missing
+                                    ? "Confey needs the free ViGEmBus driver to create a virtual Xbox 360 controller. Download and run its installer from github.com/nefarius/ViGEmBus/releases, restart if it asks you to, then press Retry."
+                                    : root.status-kind == StatusKind.failed ? root.status-detail
+                                    : root.code-shown ? "Open Confey on your phone and scan this code."
+                                    : root.connected-name != "" && !root.pairing ? "Connected as an Xbox 360 controller"
+                                    : "Open Confey on your phone and scan the code that appears here.";
+                                horizontal-alignment: center;
                             }
 
-                            if root.offer-kind != OfferKind.none: BrandButton {
-                                text: "Cancel";
-                                clicked => { root.cancel-pairing(); }
+                            if root.status-kind == StatusKind.driver-missing && root.status-detail != "": Caption {
+                                text: root.status-detail;
+                                horizontal-alignment: center;
+                            }
+
+                            if root.code-shown: Body {
+                                text: "Expires in \{root.countdown}";
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                            }
+
+                            Rectangle { height: 8px; }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 8px;
+
+                                if root.problem: BrandButton {
+                                    text: "Retry";
+                                    primary: true;
+                                    clicked => { root.retry(); }
+                                }
+
+                                if !root.problem && !root.code-shown: BrandButton {
+                                    text: root.pairing ? "Get a fresh code" : "Pair new phone";
+                                    primary: true;
+                                    enabled: root.status-kind == StatusKind.running;
+                                    clicked => { root.pair(); }
+                                }
+
+                                if root.pairing: BrandButton {
+                                    text: "Cancel";
+                                    clicked => { root.cancel-pairing(); }
+                                }
                             }
                         }
-                    }
 
-                    Card {
-                        title: "Paired phones";
-
-                        if root.devices.length == 0: Body {
-                            text: "No phones are paired yet.";
-                        }
-
-                        for device[index] in root.devices: DeviceItem {
-                            name: device.name;
-                            nickname: device.nickname;
-                            rename(text) => { root.rename(index, text); }
-                            unpair => { root.unpair(index); }
+                        Caption {
+                            text: "The first time Confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
+                            horizontal-alignment: center;
                         }
                     }
+                }
 
-                    Card {
-                        title: "Settings";
+                BrandScrollView {
+                    horizontal-stretch: 1;
 
-                        HorizontalLayout {
-                            spacing: 8px;
+                    VerticalLayout {
+                        alignment: start;
+                        padding: 32px;
+                        padding-top: 16px;
+                        spacing: 8px;
+
+                        Title { text: "Paired phones"; }
+
+                        VerticalLayout {
+                            if root.devices.length == 0: Body {
+                                text: "No phones are paired yet.";
+                            }
+
+                            for device[index] in root.devices: VerticalLayout {
+                                if index > 0: Divider { }
+
+                                DeviceItem {
+                                    name: device.name;
+                                    nickname: device.nickname;
+                                    connected: device.connected;
+                                    rename(text) => { root.rename(index, text); }
+                                    unpair => { root.unpair(index); }
+                                }
+                            }
+                        }
+
+                        Divider { }
+
+                        Disclosure {
+                            text: "Settings";
+                            summary: root.autostart ? "Starts with Windows" : "Does not start with Windows";
+                            open <=> root.settings-open;
+                        }
+
+                        if root.settings-open: HorizontalLayout {
+                            spacing: 12px;
 
                             Body {
                                 text: "Start with Windows";
+                                color: Theme.text;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
@@ -357,23 +511,27 @@ export component MainWindow inherits Window {
                                 toggled => { root.autostart-toggled(self.checked); }
                             }
                         }
-                    }
 
-                    Card {
-                        title: "Recent events";
+                        Divider { }
 
-                        if root.log.length == 0: Body {
+                        Disclosure {
+                            text: "Recent events";
+                            summary: root.log.length > 0 ? root.log[0] : "Nothing yet.";
+                            open <=> root.events-open;
+                        }
+
+                        if root.events-open && root.log.length == 0: Body {
                             text: "Nothing yet.";
                         }
 
-                        for line in root.log: Caption {
-                            text: line;
-                            font-size: 13px;
-                        }
-                    }
+                        if root.events-open: VerticalLayout {
+                            spacing: 8px;
 
-                    Caption {
-                        text: "The first time Confey runs, Windows may ask to allow it through the firewall. Choose Allow, or phones will not be able to connect.";
+                            for line in root.log: Caption {
+                                text: line;
+                                font-size: 13px;
+                            }
+                        }
                     }
                 }
             }
