@@ -2,6 +2,7 @@
 
 //! Developer tool for exercising the confey link without a phone or a driver.
 
+mod lag;
 mod rtt;
 
 use std::fs::File;
@@ -36,6 +37,26 @@ enum Command {
         #[arg(long, default_value = "confey-probe")]
         name: String,
     },
+    /// Forward UDP between a phone and a host while delaying and dropping datagrams in both directions.
+    /// Point the phone at `--listen` and the host at `--to`.
+    Lag {
+        #[arg(long)]
+        listen: SocketAddr,
+        /// Host address, as HOST:PORT.
+        #[arg(long)]
+        to: String,
+        #[arg(long, default_value_t = 0)]
+        delay_ms: u64,
+        /// Each datagram's delay varies uniformly by +/- this much, never below zero.
+        #[arg(long, default_value_t = 0)]
+        jitter_ms: u64,
+        /// Share of datagrams dropped, independently in each direction.
+        #[arg(long, default_value_t = 0.0, value_parser = loss_percent)]
+        loss: f64,
+        /// Seed for the drop and jitter choices. Random when omitted, and printed on start.
+        #[arg(long)]
+        seed: Option<u64>,
+    },
     /// Act as a phone: toggle button A and sweep the left stick.
     Send {
         /// Host public key printed by `serve`.
@@ -64,6 +85,23 @@ enum Command {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cli::parse().command {
         Command::Serve { port, name } => serve(port, &name),
+        Command::Lag {
+            listen,
+            to,
+            delay_ms,
+            jitter_ms,
+            loss,
+            seed,
+        } => lag::run(&lag::LagOptions {
+            listen,
+            to,
+            impairment: lag::Impairment {
+                delay: Duration::from_millis(delay_ms),
+                jitter: Duration::from_millis(jitter_ms),
+                loss_percent: loss,
+            },
+            seed: seed.unwrap_or_else(now_us),
+        }),
         Command::Send {
             host_key,
             token,
@@ -81,6 +119,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace: Duration::from_millis(grace_ms),
             csv,
         }),
+    }
+}
+
+fn loss_percent(text: &str) -> Result<f64, String> {
+    let value: f64 = text
+        .parse()
+        .map_err(|_| format!("`{text}` is not a number"))?;
+    if (0.0..=100.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err("loss must be between 0 and 100".into())
     }
 }
 
