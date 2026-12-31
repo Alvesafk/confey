@@ -154,7 +154,7 @@ fn send(
     };
     println!("connecting to {addr}");
     let identity = Identity::generate()?;
-    let mut client = match token {
+    let client = match token {
         Some(token) => Client::pair(&identity, &host, &PairingToken::from_hex(token)?, addr)?,
         None => Client::connect(&identity, &host, addr)?,
     };

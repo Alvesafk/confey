@@ -18,7 +18,7 @@ const HEARTBEAT_POLL: Duration = Duration::from_millis(25);
 const PAD_ID: u8 = 0;
 
 struct Shared {
-    client: Mutex<Client>,
+    client: Client,
     state: Mutex<PadState>,
     last_sent: Mutex<Instant>,
     seq: AtomicU32,
@@ -28,14 +28,15 @@ struct Shared {
 
 impl Shared {
     fn send_current(&self) -> Result<(), ClientError> {
-        let state = *self.state.lock().unwrap();
+        // Holding the state lock while sending keeps datagrams in sequence order.
+        let state = self.state.lock().unwrap();
         let packet = InputPacket {
             seq: self.seq.fetch_add(1, Ordering::Relaxed),
             timestamp_us: now_us(),
             pad_id: PAD_ID,
-            state,
+            state: *state,
         };
-        let result = self.client.lock().unwrap().send(&packet.encode());
+        let result = self.client.send(&packet.encode());
         *self.last_sent.lock().unwrap() = Instant::now();
         if result.is_err() {
             self.failed.store(true, Ordering::Relaxed);
@@ -52,7 +53,7 @@ pub struct Connection {
 impl Connection {
     pub(crate) fn start(client: Client) -> Self {
         let shared = Arc::new(Shared {
-            client: Mutex::new(client),
+            client,
             state: Mutex::new(PadState::default()),
             last_sent: Mutex::new(Instant::now()),
             seq: AtomicU32::new(0),

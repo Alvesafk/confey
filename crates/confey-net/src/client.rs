@@ -4,6 +4,7 @@
 
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::identity::{Identity, PublicKey};
@@ -15,9 +16,10 @@ use crate::{Error, MAX_DATAGRAM};
 const HANDSHAKE_ATTEMPTS: u32 = 5;
 const ATTEMPT_WAIT: Duration = Duration::from_millis(400);
 
+/// One thread may block in [`Client::recv`] while another calls [`Client::send`].
 pub struct Client {
     socket: UdpSocket,
-    session: Session,
+    session: Mutex<Session>,
 }
 
 impl Client {
@@ -66,20 +68,25 @@ impl Client {
             if let Some((&HANDSHAKE_REPLY, body)) = buf[..len].split_first()
                 && let Ok(session) = pending.finish(body)
             {
-                return Ok(Self { socket, session });
+                return Ok(Self {
+                    socket,
+                    session: Mutex::new(session),
+                });
             }
         }
         Err(Error::Timeout)
     }
 
-    pub fn send(&mut self, payload: &[u8]) -> Result<(), Error> {
-        let sealed = self.session.seal(payload)?;
+    /// Concurrent calls may reach the host out of order, and the host drops
+    /// the older datagram, so callers that care must send from one place.
+    pub fn send(&self, payload: &[u8]) -> Result<(), Error> {
+        let sealed = self.session.lock().unwrap().seal(payload)?;
         self.socket.send(&wire::frame(DATA, &sealed))?;
         Ok(())
     }
 
     /// Waits up to `wait` for a payload from the host. `None` means nothing valid arrived.
-    pub fn recv(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+    pub fn recv(&self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
         self.socket.set_read_timeout(Some(wait))?;
         let mut buf = [0; MAX_DATAGRAM];
         let len = match self.socket.recv(&mut buf) {
@@ -88,7 +95,7 @@ impl Client {
             Err(err) => return Err(err.into()),
         };
         Ok(match buf[..len].split_first() {
-            Some((&DATA, body)) => self.session.open(body).ok(),
+            Some((&DATA, body)) => self.session.lock().unwrap().open(body).ok(),
             _ => None,
         })
     }
