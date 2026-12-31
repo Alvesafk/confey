@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import uniffi.confey_ffi.Confey
 import uniffi.confey_ffi.DiscoveredPc
 import uniffi.confey_ffi.GamepadState
+import uniffi.confey_ffi.LinkState
 import uniffi.confey_ffi.PadConnection
 import uniffi.confey_ffi.SavedPc
 
@@ -119,11 +120,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     try {
                         opened.setState(state)
                     } catch (_: Exception) {
-                        // A dead link is detected by the isAlive watchdog below.
+                        // A dead link is detected by the linkState watchdog below.
                     }
                 }
             }
-            while (opened.isAlive()) delay(500)
+            while (opened.linkState() != LinkState.LOST) delay(500)
             withContext(Dispatchers.Main) { disconnect("Connection to the PC was lost.") }
         }
     }
