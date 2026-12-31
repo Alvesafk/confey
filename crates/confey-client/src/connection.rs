@@ -11,19 +11,21 @@ use confey_net::Client;
 use confey_proto::{InputPacket, PadState};
 
 use crate::ClientError;
+use crate::link::{LinkMonitor, SILENCE_LIMIT};
 
 /// The host drops the pad after 500 ms of silence, so resend well before that.
 const HEARTBEAT: Duration = Duration::from_millis(100);
 const HEARTBEAT_POLL: Duration = Duration::from_millis(25);
+const RECV_WAIT: Duration = Duration::from_millis(100);
 const PAD_ID: u8 = 0;
 
 struct Shared {
     client: Client,
     state: Mutex<PadState>,
     last_sent: Mutex<Instant>,
+    monitor: Mutex<LinkMonitor>,
     seq: AtomicU32,
     closed: AtomicBool,
-    failed: AtomicBool,
 }
 
 impl Shared {
@@ -39,15 +41,28 @@ impl Shared {
         let result = self.client.send(&packet.encode());
         *self.last_sent.lock().unwrap() = Instant::now();
         if result.is_err() {
-            self.failed.store(true, Ordering::Relaxed);
+            self.monitor.lock().unwrap().failed();
         }
         Ok(result?)
+    }
+
+    fn listen(&self) {
+        while !self.closed.load(Ordering::Relaxed) {
+            match self.client.recv(RECV_WAIT) {
+                Ok(Some(_)) => self.monitor.lock().unwrap().heard(Instant::now()),
+                Ok(None) => {}
+                Err(_) => {
+                    self.monitor.lock().unwrap().failed();
+                    thread::sleep(HEARTBEAT_POLL);
+                }
+            }
+        }
     }
 }
 
 pub struct Connection {
     shared: Arc<Shared>,
-    heartbeat: Mutex<Option<JoinHandle<()>>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Connection {
@@ -56,9 +71,9 @@ impl Connection {
             client,
             state: Mutex::new(PadState::default()),
             last_sent: Mutex::new(Instant::now()),
+            monitor: Mutex::new(LinkMonitor::new(SILENCE_LIMIT, Instant::now())),
             seq: AtomicU32::new(0),
             closed: AtomicBool::new(false),
-            failed: AtomicBool::new(false),
         });
         // Announce the pad right away; the host only counts a phone as connected once data arrives.
         let _ = shared.send_current();
@@ -72,9 +87,11 @@ impl Connection {
                 }
             }
         });
+        let worker = shared.clone();
+        let receiver = thread::spawn(move || worker.listen());
         Self {
             shared,
-            heartbeat: Mutex::new(Some(heartbeat)),
+            threads: Mutex::new(vec![heartbeat, receiver]),
         }
     }
 
@@ -87,15 +104,17 @@ impl Connection {
         self.shared.send_current()
     }
 
-    /// False once the connection was closed or a send failed, e.g. Wi-Fi dropped.
+    /// False once the connection was closed or the host is gone: a send failed,
+    /// or a host that acks went silent.
     pub fn is_alive(&self) -> bool {
-        !self.shared.closed.load(Ordering::Relaxed) && !self.shared.failed.load(Ordering::Relaxed)
+        !self.shared.closed.load(Ordering::Relaxed)
+            && !self.shared.monitor.lock().unwrap().is_lost(Instant::now())
     }
 
     /// Stops sending. The host releases the pad shortly after.
     pub fn close(&self) {
         self.shared.closed.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.heartbeat.lock().unwrap().take() {
+        for handle in self.threads.lock().unwrap().drain(..) {
             let _ = handle.join();
         }
     }

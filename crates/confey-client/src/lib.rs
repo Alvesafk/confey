@@ -5,6 +5,7 @@
 
 mod connection;
 mod hosts;
+mod link;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

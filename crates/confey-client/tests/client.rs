@@ -171,6 +171,21 @@ fn heartbeat_keeps_the_host_connected_while_the_state_is_unchanged() {
 }
 
 #[test]
+fn a_host_that_goes_away_is_noticed() {
+    let host = Host::start(&[]);
+    let dir = tempfile::tempdir().unwrap();
+    let client = ConfeyClient::new(dir.path()).unwrap();
+    let connection = client.pair(&host.invite(), "PC").unwrap();
+    assert!(connection.is_alive());
+    drop(host);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while connection.is_alive() {
+        assert!(Instant::now() < deadline, "the link should be lost");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn sequence_numbers_only_grow() {
     let host = Host::start(&[]);
     let dir = tempfile::tempdir().unwrap();
