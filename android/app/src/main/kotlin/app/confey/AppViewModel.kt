@@ -42,6 +42,9 @@ fun Screen.Playing.after(link: LinkState): Screen.Playing? = when (link) {
     LinkState.LOST -> null
 }
 
+/** A pairing link must not interrupt a running game. */
+val Screen.acceptsInvite get() = this !is Screen.Playing
+
 data class UiState(
     val screen: Screen = Screen.Home,
     val saved: List<SavedPc> = emptyList(),
@@ -108,6 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Handles a scanned QR code or a tapped `confey://pair` link. */
     fun pairWith(invite: String) {
+        if (!_ui.value.screen.acceptsInvite) return
         if (!invite.startsWith(INVITE_PREFIX)) {
             _ui.update { it.copy(screen = Screen.Home, message = "That is not a confey pairing code.") }
             return
