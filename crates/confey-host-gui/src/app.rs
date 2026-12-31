@@ -10,6 +10,7 @@ use std::time::Instant;
 use confey_host::network::default_name;
 use confey_host::service::{HostEvent, Options};
 use confey_host::{BackendError, HostHandle, InputBackend, Store};
+use slint::ComponentHandle;
 
 use crate::state::{HostView, Input, StartFailure};
 use crate::ui::Screen;
@@ -36,6 +37,11 @@ pub fn with_app(f: impl FnOnce(&App)) {
 /// Queues `f` for the UI thread, for callers on other threads.
 pub fn on_ui(f: impl FnOnce(&App) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || with_app(f));
+}
+
+/// Brings the window back from the tray or from behind other windows, from any thread.
+pub fn request_show() {
+    on_ui(App::show_window);
 }
 
 pub fn install(screen: Screen) {
@@ -75,6 +81,12 @@ impl App {
 
     fn warn(&self, text: String) {
         self.apply(Input::Host(HostEvent::Warning(text)));
+    }
+
+    pub fn show_window(&self) {
+        let window = self.screen.window.window();
+        window.set_minimized(false);
+        let _ = self.screen.window.show();
     }
 
     pub fn tick(&self) {
