@@ -2,6 +2,7 @@
 
 package app.confey.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,7 +28,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import app.confey.R
 import app.confey.UiState
 import app.confey.matches
 import uniffi.confey_ffi.SavedPc
@@ -76,7 +80,7 @@ private fun Header(busy: Boolean, onPair: () -> Unit, onRefresh: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("confey", style = MaterialTheme.typography.headlineMedium)
+        Image(painterResource(R.drawable.confey_logo), contentDescription = "Confey", Modifier.width(160.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.padding(end = 4.dp))
             OutlinedButton(onClick = onRefresh, enabled = !busy) { Text("Refresh") }
