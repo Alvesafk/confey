@@ -28,9 +28,21 @@ android {
         ndk { abiFilters += rustAbis.keys }
     }
 
+    signingConfigs {
+        System.getenv("CONFEY_KEYSTORE")?.let { keystore ->
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("CONFEY_KEYSTORE_PASSWORD")
+                keyAlias = "confey"
+                keyPassword = System.getenv("CONFEY_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
