@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,15 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
 private fun CameraPreview(onCode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // The camera is bound to the activity, which outlives this screen, so leaving has to release it.
+    val release = remember { mutableListOf<() -> Unit>() }
+    val left = remember { AtomicBoolean(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            left.set(true)
+            release.forEach { it() }
+        }
+    }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -104,9 +114,16 @@ private fun CameraPreview(onCode: (String) -> Unit) {
             preview.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
                 view.display?.let { analysis.targetRotation = it.rotation }
             }
+            val frames = Executors.newSingleThreadExecutor()
+            release += {
+                analysis.clearAnalyzer()
+                frames.shutdown()
+                scanner.close()
+            }
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
-                analysis.setAnalyzer(Executors.newSingleThreadExecutor()) { proxy ->
+                if (left.get()) return@addListener
+                analysis.setAnalyzer(frames) { proxy ->
                     val image = proxy.image
                     if (image == null || done.get()) {
                         proxy.close()
@@ -124,6 +141,7 @@ private fun CameraPreview(onCode: (String) -> Unit) {
                 val use = Preview.Builder().build().also { it.surfaceProvider = preview.surfaceProvider }
                 provider.unbindAll()
                 provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, use, analysis)
+                release += { provider.unbind(use, analysis) }
             }, ContextCompat.getMainExecutor(context))
             preview
         },
