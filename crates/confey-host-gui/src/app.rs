@@ -10,6 +10,7 @@ use std::time::Instant;
 use confey_host::network::default_name;
 use confey_host::service::{HostEvent, Options};
 use confey_host::{BackendError, HostHandle, InputBackend, Store};
+use slint::ComponentHandle;
 
 use crate::state::{HostView, Input, StartFailure};
 use crate::ui::Screen;
@@ -75,6 +76,12 @@ impl App {
 
     fn warn(&self, text: String) {
         self.apply(Input::Host(HostEvent::Warning(text)));
+    }
+
+    pub fn show_window(&self) {
+        let window = self.screen.window.window();
+        window.set_minimized(false);
+        let _ = self.screen.window.show();
     }
 
     pub fn tick(&self) {

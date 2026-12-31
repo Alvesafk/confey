@@ -33,12 +33,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    let weak = window.as_weak();
-    tray.on_show_window(move || {
-        if let Some(window) = weak.upgrade() {
-            let _ = window.show();
-        }
-    });
+    tray.on_show_window(|| with_app(App::show_window));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
