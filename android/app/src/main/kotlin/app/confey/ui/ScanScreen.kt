@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,7 +62,7 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
             CameraPreview(onCode)
         } else {
             Text(
-                "confey needs the camera to read the QR code shown on your PC.",
+                "Confey needs the camera to read the QR code shown on your PC.",
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center).safeDrawingPadding().padding(24.dp),
             )
@@ -74,7 +73,7 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
                 .safeDrawingPadding()
                 .padding(16.dp)
                 .widthIn(max = 480.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f), MaterialTheme.shapes.large)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

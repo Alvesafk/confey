@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -87,15 +88,23 @@ private fun Header(busy: Boolean, onPair: () -> Unit, onRefresh: () -> Unit) {
 @Composable
 private fun PcCard(pc: SavedPc, online: Boolean, busy: Boolean, onConnect: () -> Unit, onForget: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(pc.name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                (if (online) "On the network" else "Not seen on the network") +
-                    "  \u00b7  " + pc.keyHex.take(16),
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Text(pc.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    (if (online) "On the network" else "Not seen on the network") +
+                        "  \u00b7  " + pc.keyHex.take(16),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(Modifier.align(Alignment.End).padding(top = 8.dp)) {
-                TextButton(onClick = onForget, enabled = !busy) { Text("Forget") }
+                // Orange text does not have enough contrast on a card at this size.
+                TextButton(
+                    onClick = onForget,
+                    enabled = !busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                ) { Text("Forget") }
                 Button(onClick = onConnect, enabled = !busy) { Text("Connect") }
             }
         }

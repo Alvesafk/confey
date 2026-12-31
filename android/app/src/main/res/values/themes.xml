@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Confey" parent="android:Theme.Material.NoActionBar" />
+    <!-- Graphite before Compose draws, so opening the app never flashes white or black. -->
+    <style name="Theme.Confey" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/confey_graphite</item>
+        <item name="android:colorBackground">@color/confey_graphite</item>
+        <item name="android:statusBarColor">@color/confey_graphite</item>
+        <item name="android:navigationBarColor">@color/confey_graphite</item>
+        <item name="android:colorAccent">@color/confey_orange</item>
+    </style>
 </resources>

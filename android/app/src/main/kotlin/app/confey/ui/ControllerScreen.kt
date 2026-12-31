@@ -52,9 +52,13 @@ import app.confey.pad.TouchController
 import app.confey.pad.defaultLayout
 import uniffi.confey_ffi.GamepadState
 
-private val Idle = Color(0x33FFFFFF)
-private val Held = Color(0x99FFFFFF)
-private val Outline = Color(0x88FFFFFF)
+/** The pad's neutral colours, taken from the theme. The face buttons keep the Xbox ones. */
+private class PadColors(val background: Color, ink: Color, val labelFont: TextStyle) {
+    val idle = ink.copy(alpha = 0.2f)
+    val held = ink.copy(alpha = 0.6f)
+    val outline = ink.copy(alpha = 0.53f)
+    val label = ink
+}
 
 private fun faceColor(label: String) = when (label) {
     "A" -> Color(0xFF4CAF50)
@@ -107,6 +111,9 @@ fun ControllerScreen(reconnecting: Boolean, onState: (GamepadState) -> Unit, onE
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    val theme = MaterialTheme.colorScheme
+    val colors = PadColors(theme.background, theme.onBackground, MaterialTheme.typography.labelLarge)
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Canvas(
             Modifier
@@ -135,8 +142,8 @@ fun ControllerScreen(reconnecting: Boolean, onState: (GamepadState) -> Unit, onE
                 },
         ) {
             redraw.let { }
-            drawBackground()
-            defaultLayout(size.width, size.height).forEach { drawControl(it, controller, measurer) }
+            drawRect(colors.background)
+            defaultLayout(size.width, size.height).forEach { drawControl(it, controller, measurer, colors) }
         }
         if (reconnecting) {
             // Just below Back and Start, in a gap of the default layout.
@@ -160,53 +167,58 @@ private fun ReconnectingBanner(modifier: Modifier) {
     }
 }
 
-private fun DrawScope.drawBackground() = drawRect(Color(0xFF14171C))
-
-private fun DrawScope.drawControl(control: Control, controller: TouchController, measurer: TextMeasurer) {
+private fun DrawScope.drawControl(
+    control: Control,
+    controller: TouchController,
+    measurer: TextMeasurer,
+    colors: PadColors,
+) {
     when (control) {
         is Control.Round -> {
             val held = controller.isHeld(control)
             val c = Offset(control.area.cx, control.area.cy)
             drawCircle(faceColor(control.label).copy(alpha = if (held) 0.95f else 0.45f), control.area.r, c)
-            drawCircle(Outline, control.area.r, c, style = Stroke(3f))
-            label(measurer, control.label, c, 34.sp)
+            drawCircle(colors.outline, control.area.r, c, style = Stroke(3f))
+            label(measurer, control.label, c, colors.labelFont.copy(color = Color.White, fontSize = 34.sp))
         }
         is Control.Rect -> {
-            drawBox(control.area.left, control.area.top, control.area.right, control.area.bottom, controller.isHeld(control))
-            label(measurer, control.label, boxCentre(control.area), 22.sp)
+            drawBox(control.area, controller.isHeld(control), colors)
+            label(measurer, control.label, boxCentre(control.area), colors.labelFont.copy(color = colors.label, fontSize = 22.sp))
         }
         is Control.Trigger -> {
-            drawBox(control.area.left, control.area.top, control.area.right, control.area.bottom, controller.isHeld(control))
-            label(measurer, control.label, boxCentre(control.area), 22.sp)
+            drawBox(control.area, controller.isHeld(control), colors)
+            label(measurer, control.label, boxCentre(control.area), colors.labelFont.copy(color = colors.label, fontSize = 22.sp))
         }
-        is Control.DPad -> drawDPad(control, controller)
-        is Control.Stick -> drawStick(control, controller)
+        is Control.DPad -> drawDPad(control, controller, colors)
+        is Control.Stick -> drawStick(control, controller, colors)
     }
 }
 
 private fun boxCentre(b: app.confey.pad.Box) = Offset((b.left + b.right) / 2, (b.top + b.bottom) / 2)
 
-private fun DrawScope.drawBox(left: Float, top: Float, right: Float, bottom: Float, held: Boolean) {
+private fun DrawScope.drawBox(box: app.confey.pad.Box, held: Boolean, colors: PadColors) {
     val corner = CornerRadius(18f, 18f)
-    drawRoundRect(if (held) Held else Idle, Offset(left, top), Size(right - left, bottom - top), corner)
-    drawRoundRect(Outline, Offset(left, top), Size(right - left, bottom - top), corner, style = Stroke(3f))
+    val topLeft = Offset(box.left, box.top)
+    val size = Size(box.right - box.left, box.bottom - box.top)
+    drawRoundRect(if (held) colors.held else colors.idle, topLeft, size, corner)
+    drawRoundRect(colors.outline, topLeft, size, corner, style = Stroke(3f))
 }
 
-private fun DrawScope.label(measurer: TextMeasurer, text: String, centre: Offset, size: androidx.compose.ui.unit.TextUnit) {
-    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = size))
+private fun DrawScope.label(measurer: TextMeasurer, text: String, centre: Offset, style: TextStyle) {
+    val layout = measurer.measure(text, style)
     drawText(layout, topLeft = Offset(centre.x - layout.size.width / 2f, centre.y - layout.size.height / 2f))
 }
 
-private fun DrawScope.drawDPad(control: Control.DPad, controller: TouchController) {
+private fun DrawScope.drawDPad(control: Control.DPad, controller: TouchController, colors: PadColors) {
     val a = control.area
     val c = Offset(a.cx, a.cy)
     val arm = a.r * 0.36f
     fun part(mask: Int, dx: Float, dy: Float) {
         val half = arm
         val centre = Offset(c.x + dx * a.r * 0.62f, c.y + dy * a.r * 0.62f)
-        val color = if (controller.isPressed(mask)) Held else Idle
+        val color = if (controller.isPressed(mask)) colors.held else colors.idle
         drawRoundRect(color, Offset(centre.x - half, centre.y - half), Size(half * 2, half * 2), CornerRadius(14f, 14f))
-        drawRoundRect(Outline, Offset(centre.x - half, centre.y - half), Size(half * 2, half * 2), CornerRadius(14f, 14f), style = Stroke(3f))
+        drawRoundRect(colors.outline, Offset(centre.x - half, centre.y - half), Size(half * 2, half * 2), CornerRadius(14f, 14f), style = Stroke(3f))
     }
     part(PadButton.DPAD_UP, 0f, -1f)
     part(PadButton.DPAD_DOWN, 0f, 1f)
@@ -214,18 +226,18 @@ private fun DrawScope.drawDPad(control: Control.DPad, controller: TouchControlle
     part(PadButton.DPAD_RIGHT, 1f, 0f)
 }
 
-private fun DrawScope.drawStick(control: Control.Stick, controller: TouchController) {
+private fun DrawScope.drawStick(control: Control.Stick, controller: TouchController, colors: PadColors) {
     val active = controller.stickDisplay(control.left)
     val home = Offset(control.home.cx, control.home.cy)
     val r = control.home.r
     if (active == null) {
-        drawCircle(Idle, r, home)
-        drawCircle(Outline, r, home, style = Stroke(3f))
-        drawCircle(Idle, r * 0.45f, home)
+        drawCircle(colors.idle, r, home)
+        drawCircle(colors.outline, r, home, style = Stroke(3f))
+        drawCircle(colors.idle, r * 0.45f, home)
     } else {
         val base = Offset(active.centerX, active.centerY)
-        drawCircle(Idle, r, base)
-        drawCircle(Outline, r, base, style = Stroke(3f))
-        drawCircle(Held, r * 0.45f, Offset(active.knobX, active.knobY))
+        drawCircle(colors.idle, r, base)
+        drawCircle(colors.outline, r, base, style = Stroke(3f))
+        drawCircle(colors.held, r * 0.45f, Offset(active.knobX, active.knobY))
     }
 }
