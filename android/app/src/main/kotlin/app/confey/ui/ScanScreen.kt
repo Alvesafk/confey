@@ -12,13 +12,20 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -57,11 +65,22 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
         } else {
             Text(
                 "confey needs the camera to read the QR code shown on your PC.",
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).safeDrawingPadding().padding(24.dp),
             )
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
-            Text("Point the camera at the QR code from `confey-host run --pair`")
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .safeDrawingPadding()
+                .padding(16.dp)
+                .widthIn(max = 480.dp)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Point the camera at the QR code from `confey-host run --pair`", textAlign = TextAlign.Center)
             Button(onClick = onCancel) { Text("Cancel") }
         }
     }
@@ -71,6 +90,15 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
 private fun CameraPreview(onCode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // The camera is bound to the activity, which outlives this screen, so leaving has to release it.
+    val release = remember { mutableListOf<() -> Unit>() }
+    val left = remember { AtomicBoolean(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            left.set(true)
+            release.forEach { it() }
+        }
+    }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -79,12 +107,23 @@ private fun CameraPreview(onCode: (String) -> Unit) {
                 BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
             )
             val done = AtomicBoolean(false)
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            // Rotating keeps the camera bound, so the frames' rotation has to follow the display by hand.
+            preview.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                view.display?.let { analysis.targetRotation = it.rotation }
+            }
+            val frames = Executors.newSingleThreadExecutor()
+            release += {
+                analysis.clearAnalyzer()
+                frames.shutdown()
+                scanner.close()
+            }
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                analysis.setAnalyzer(Executors.newSingleThreadExecutor()) { proxy ->
+                if (left.get()) return@addListener
+                analysis.setAnalyzer(frames) { proxy ->
                     val image = proxy.image
                     if (image == null || done.get()) {
                         proxy.close()
@@ -102,6 +141,7 @@ private fun CameraPreview(onCode: (String) -> Unit) {
                 val use = Preview.Builder().build().also { it.surfaceProvider = preview.surfaceProvider }
                 provider.unbindAll()
                 provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, use, analysis)
+                release += { provider.unbind(use, analysis) }
             }, ContextCompat.getMainExecutor(context))
             preview
         },

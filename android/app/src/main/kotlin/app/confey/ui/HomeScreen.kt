@@ -3,11 +3,16 @@
 package app.confey.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -33,40 +38,65 @@ fun HomeScreen(
     onPair: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("confey", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            if (state.busy) CircularProgressIndicator(Modifier.padding(end = 12.dp))
-            OutlinedButton(onClick = onRefresh, enabled = !state.busy) { Text("Refresh") }
-            Button(onClick = onPair, enabled = !state.busy, modifier = Modifier.padding(start = 8.dp)) {
-                Text("Pair new PC")
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = 640.dp).fillMaxSize(),
+            contentPadding = PaddingValues(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Header(state.busy, onPair, onRefresh) }
+            state.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            if (state.saved.isEmpty()) {
+                item {
+                    Text(
+                        "No PC paired yet. Run `confey-host run --pair` on your PC and scan the QR code it shows.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+            items(state.saved, key = { it.keyHex }) { pc ->
+                PcCard(
+                    pc = pc,
+                    online = state.nearby.any { it.matches(pc) },
+                    busy = state.busy,
+                    onConnect = { onConnect(pc) },
+                    onForget = { onForget(pc) },
+                )
             }
         }
-        state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
 
-        if (state.saved.isEmpty()) {
-            Text(
-                "No PC paired yet. Run `confey-host run --pair` on your PC and scan the QR code it shows.",
-                style = MaterialTheme.typography.bodyLarge,
-            )
+@Composable
+private fun Header(busy: Boolean, onPair: () -> Unit, onRefresh: () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("confey", style = MaterialTheme.typography.headlineMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.padding(end = 4.dp))
+            OutlinedButton(onClick = onRefresh, enabled = !busy) { Text("Refresh") }
+            Button(onClick = onPair, enabled = !busy) { Text("Pair new PC") }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.saved, key = { it.keyHex }) { pc ->
-                val online = state.nearby.any { it.matches(pc) }
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(pc.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                (if (online) "On the network" else "Not seen on the network") +
-                                    "  \u00b7  " + pc.keyHex.take(16),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        TextButton(onClick = { onForget(pc) }, enabled = !state.busy) { Text("Forget") }
-                        Button(onClick = { onConnect(pc) }, enabled = !state.busy) { Text("Connect") }
-                    }
-                }
+    }
+}
+
+@Composable
+private fun PcCard(pc: SavedPc, online: Boolean, busy: Boolean, onConnect: () -> Unit, onForget: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(pc.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                (if (online) "On the network" else "Not seen on the network") +
+                    "  \u00b7  " + pc.keyHex.take(16),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(Modifier.align(Alignment.End).padding(top = 8.dp)) {
+                TextButton(onClick = onForget, enabled = !busy) { Text("Forget") }
+                Button(onClick = onConnect, enabled = !busy) { Text("Connect") }
             }
         }
     }
