@@ -181,7 +181,8 @@ component TitleBar inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
-    title: "confey";
+    title: "Confey";
+    icon: @image-url("../../../assets/brand/confey-icon-256.png");
     no-frame: true;
     resize-border-width: 6px;
     background: transparent;
@@ -369,8 +370,8 @@ export component MainWindow inherits Window {
 }
 
 export component Tray inherits SystemTrayIcon {
-    icon: @image-url("tray.png");
-    tooltip: "confey";
+    icon: @image-url("../../../assets/brand/confey-icon-32.png");
+    tooltip: "Confey";
 
     callback show-window();
     callback quit();
