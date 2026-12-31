@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use confey_client::{ClientError, ConfeyClient, Connection};
+use confey_client::{ClientError, ConfeyClient, Connection, Link};
 use confey_net::PublicKey;
 use confey_proto::{Buttons, PadState, Stick};
 
@@ -170,7 +170,7 @@ impl PadConnection {
     }
 
     pub fn is_alive(&self) -> bool {
-        self.inner.is_alive()
+        self.inner.link() != Link::Lost
     }
 
     /// Named `disconnect` because UniFFI already generates `close()` to free the object.

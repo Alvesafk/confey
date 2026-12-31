@@ -6,6 +6,39 @@ use std::time::{Duration, Instant};
 
 /// How long the host may stay silent before the link counts as lost.
 pub const SILENCE_LIMIT: Duration = Duration::from_secs(1);
+/// How long reconnecting may keep failing before the connection gives up.
+pub const GIVE_UP: Duration = Duration::from_secs(30);
+/// How long a reconnect listens for the PC over mDNS, in case its address changed.
+pub const DISCOVERY_WAIT: Duration = Duration::from_secs(2);
+
+/// What the phone currently knows about its link to the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Connected,
+    /// The PC stopped answering; input is kept and sent once it is back.
+    Reconnecting,
+    /// Reconnecting gave up, or the connection was closed. Terminal.
+    Lost,
+}
+
+/// How quickly a connection notices a lost PC and how long it tries to get it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    pub silence_limit: Duration,
+    pub give_up: Duration,
+    /// Zero skips mDNS while reconnecting.
+    pub discovery_wait: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            silence_limit: SILENCE_LIMIT,
+            give_up: GIVE_UP,
+            discovery_wait: DISCOVERY_WAIT,
+        }
+    }
+}
 
 /// Pure bookkeeping: every method takes the current time, so tests can simulate it.
 ///
@@ -46,6 +79,11 @@ impl LinkMonitor {
         self.send_failed
             || (self.heard_ack
                 && now.saturating_duration_since(self.last_heard) > self.silence_limit)
+    }
+
+    /// Starts over on a fresh link; the new host has to ack before silence counts again.
+    pub(crate) fn reset(&mut self, now: Instant) {
+        *self = Self::new(self.silence_limit, now);
     }
 }
 
@@ -107,5 +145,31 @@ mod tests {
         monitor.heard(start);
         assert!(!monitor.is_lost(start + ms(200)));
         assert!(monitor.is_lost(start + ms(201)));
+    }
+
+    #[test]
+    fn reset_clears_a_failure() {
+        let start = Instant::now();
+        let mut monitor = LinkMonitor::new(LIMIT, start);
+        monitor.failed();
+        monitor.reset(start + ms(10));
+        assert!(!monitor.is_lost(start + ms(10)));
+    }
+
+    #[test]
+    fn after_reset_silence_waits_for_the_new_host_to_ack() {
+        let start = Instant::now();
+        let mut monitor = LinkMonitor::new(LIMIT, start);
+        monitor.heard(start);
+        let reconnected = start + Duration::from_secs(5);
+        monitor.reset(reconnected);
+        assert!(
+            !monitor.is_lost(reconnected + Duration::from_secs(60)),
+            "the new host may be an old one that never acks"
+        );
+
+        monitor.heard(reconnected + ms(50));
+        assert!(!monitor.is_lost(reconnected + ms(50) + LIMIT));
+        assert!(monitor.is_lost(reconnected + ms(51) + LIMIT));
     }
 }
