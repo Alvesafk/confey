@@ -76,7 +76,8 @@ private class PlaySession(
 
 /** Input leaves the phone on this thread, so the scheduler should not let UI work delay it. */
 private fun urgentThread(task: Runnable) = Thread({
-    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+    // Running at normal priority beats not running, so a device that refuses is not an error.
+    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
     task.run()
 }, "confey-pad")
 
