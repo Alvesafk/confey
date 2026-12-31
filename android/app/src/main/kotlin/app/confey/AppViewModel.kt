@@ -109,7 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Handles a scanned QR code or a tapped `confey://pair` link. */
     fun pairWith(invite: String) {
         if (!invite.startsWith(INVITE_PREFIX)) {
-            _ui.update { it.copy(screen = Screen.Home, message = "That is not a confey pairing code.") }
+            _ui.update { it.copy(screen = Screen.Home, message = "That is not a Confey pairing code.") }
             return
         }
         launchBusy {
