@@ -12,6 +12,7 @@ use confey_host::service::{HostEvent, Options};
 use confey_host::{BackendError, HostHandle, InputBackend, Store};
 use slint::ComponentHandle;
 
+use crate::autostart;
 use crate::state::{HostView, Input, StartFailure};
 use crate::ui::Screen;
 
@@ -174,6 +175,25 @@ impl App {
             self.warn(format!("Could not unpair the phone: {err}"));
         }
         self.reload_devices();
+    }
+
+    pub fn load_autostart(&self) {
+        match autostart::is_enabled() {
+            Ok(enabled) => self.apply(Input::AutostartChanged(enabled)),
+            Err(err) => self.warn(format!(
+                "Could not read the Start with Windows setting: {err}"
+            )),
+        }
+    }
+
+    pub fn set_autostart(&self, enabled: bool) {
+        match autostart::set_enabled(enabled) {
+            Ok(()) => self.apply(Input::AutostartChanged(enabled)),
+            Err(err) => {
+                let word = if enabled { "on" } else { "off" };
+                self.warn(format!("Could not turn Start with Windows {word}: {err}"));
+            }
+        }
     }
 
     pub fn shutdown(&self) {
