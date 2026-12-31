@@ -59,6 +59,7 @@ If Wi-Fi drops or the host app restarts mid-game, the phone shows **Reconnecting
 - If the ViGEmBus driver is missing, the window explains how to install it and offers a Retry button.
 - On first run Windows Defender Firewall asks whether to allow Confey on private networks. Allow it, or phones cannot reach the PC.
 - Build it for Windows with `cargo build -p confey-host-gui --release`. It is left out of the default workspace members so that `cargo` on Linux still works without Slint's system libraries. Cross-compiling from Linux or WSL works with `--target x86_64-pc-windows-gnu`.
+- Releases are built with `--features skia`, which draws much sharper text. It needs the MSVC toolchain, so leave it off when cross-compiling with mingw.
 
 ### Command line
 

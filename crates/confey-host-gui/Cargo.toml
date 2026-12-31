@@ -8,6 +8,10 @@ rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[features]
+# Draws text with the system rasterizer, which is much sharper. It needs the MSVC toolchain on Windows.
+skia = ["slint/renderer-skia"]
+
 [dependencies]
 confey-host = { path = "../confey-host" }
 confey-net = { path = "../confey-net" }
