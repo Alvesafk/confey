@@ -233,18 +233,33 @@ component TitleBar inherits Rectangle {
         HorizontalLayout {
             padding-left: Theme.inset;
 
+            // The logo is drawn from parts so that the symbol lands on whole pixels and the name
+            // gets the same text rasterizer as the rest of the window, which an SVG does not.
             Rectangle {
                 horizontal-stretch: 1;
+                accessible-role: image;
+                accessible-label: "Confey";
 
+                // At 48px the 256-unit grid puts the 16-unit frame on exactly 3px.
                 Image {
-                    x: 0;
-                    y: (parent.height - self.height) / 2;
-                    // The horizontal logo must stay at least 120px wide.
-                    width: 128px;
-                    height: self.width * self.source.height / self.source.width;
-                    source: @image-url("../../../assets/brand/confey-logo-horizontal-on-dark.svg");
-                    accessible-role: image;
-                    accessible-label: "Confey";
+                    x: -3px;
+                    y: -4px;
+                    width: 48px;
+                    height: 48px;
+                    source: @image-url("../../../assets/brand/confey-icon.svg");
+                }
+
+                Text {
+                    x: 47px;
+                    y: 0;
+                    height: parent.height;
+                    text: "Confey";
+                    color: Theme.text;
+                    font-family: Theme.title-font;
+                    font-size: 25px;
+                    font-weight: 800;
+                    letter-spacing: -0.25px;
+                    vertical-alignment: center;
                 }
             }
 
