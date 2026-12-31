@@ -3,6 +3,7 @@
 package app.confey.ui
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -77,11 +78,15 @@ fun ControllerScreen(reconnecting: Boolean, onState: (GamepadState) -> Unit, onE
     BackHandler(onBack = onExit)
 
     DisposableEffect(view) {
-        val window = (view.context as Activity).window
+        val activity = view.context as Activity
+        val window = activity.window
+        // The pad layout is landscape only; every other screen follows the device.
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val insets = WindowCompat.getInsetsController(window, view)
         insets.hide(WindowInsetsCompat.Type.systemBars())
         view.keepScreenOn = true
         onDispose {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             view.keepScreenOn = false
             insets.show(WindowInsetsCompat.Type.systemBars())
             controller.cancelAll()

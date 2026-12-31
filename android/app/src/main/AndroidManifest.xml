@@ -16,11 +16,12 @@
         android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@style/Theme.Confey">
+        <!-- Rotating must not recreate the activity, which would rebind the camera and reset the pad. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:screenOrientation="sensorLandscape">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
