@@ -190,3 +190,41 @@ fn unpairing_while_running_disconnects_the_device() {
     assert!(matches!(again, Err(Error::Timeout)));
     assert_eq!(host.next(), Event::Rejected(phone.public()));
 }
+
+#[test]
+fn host_send_reaches_the_connected_phone() {
+    let phone = Identity::generate().unwrap();
+    let host = Host::start(&[phone.public()]);
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    client.send(b"hi").unwrap();
+    assert_eq!(host.next(), Event::Connected(phone.public()));
+
+    host.commands
+        .send(Command::Send(b"rumble".to_vec()))
+        .unwrap();
+    // The host also acks the phone's data with empty payloads, which are not what this asserts.
+    let deadline = std::time::Instant::now() + EVENT_WAIT;
+    let message = loop {
+        let wait = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .max(Duration::from_millis(1));
+        match client.recv(wait).unwrap() {
+            Some(payload) if payload.is_empty() => continue,
+            other => break other,
+        }
+    };
+    assert_eq!(message.as_deref(), Some(&b"rumble"[..]));
+}
+
+#[test]
+fn host_send_with_nobody_connected_is_dropped() {
+    let phone = Identity::generate().unwrap();
+    let host = Host::start(&[phone.public()]);
+    host.commands.send(Command::Send(b"lost".to_vec())).unwrap();
+
+    let client = Client::connect(&phone, &host.identity.public(), host.addr).unwrap();
+    assert_eq!(client.recv(Duration::from_millis(100)).unwrap(), None);
+    client.send(b"hi").unwrap();
+    assert_eq!(host.next(), Event::Connected(phone.public()));
+    assert_eq!(host.next(), Event::Data(b"hi".to_vec()));
+}

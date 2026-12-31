@@ -49,6 +49,7 @@ impl Screen {
                 .into(),
         );
         self.show_offer(view);
+        self.window.set_autostart(view.autostart);
         set_if_changed(
             &self.devices,
             view.devices

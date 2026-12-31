@@ -81,6 +81,26 @@ cargo run -p confey-probe -- serve
 cargo run -p confey-probe -- send --host-key <key printed by serve>
 ```
 
+### Measuring latency
+
+`serve` echoes every packet back, and `send` times each echo with its own clock. That is the round trip time (RTT): phone to host and back. Phone and PC clocks are never compared, so the numbers hold over a real network. `send` prints loss, RTT min/mean/p50/p95/p99/max and jitter. `--csv rtt.csv` saves `seq,rtt_us` per echo.
+
+```sh
+cargo run --release -p confey-probe -- send --host-key <key> --addr <host ip>:<port> --seconds 30 --csv rtt.csv
+```
+
+The one-way figure it prints is only `RTT p50 / 2`. It assumes both directions take equally long. It is an estimate, not a measurement.
+
+For Wi-Fi numbers, run `send` on a device that is on Wi-Fi and keep the host PC on its normal connection.
+
+To test a bad network without root, put `lag` between the two and point `send` at its `--listen` address. Delay, jitter and loss apply in each direction, so `--loss 5` loses about 9.75% of round trips.
+
+```sh
+cargo run --release -p confey-probe -- lag --listen 0.0.0.0:47002 --to <host ip>:<port> --delay-ms 20 --jitter-ms 5 --loss 5
+```
+
+Jitter reorders datagrams, and the host and phone both drop a datagram older than the newest one they have seen. Heavy jitter therefore shows up as extra loss.
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).

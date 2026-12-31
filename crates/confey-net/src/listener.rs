@@ -132,6 +132,14 @@ impl Listener {
         }
     }
 
+    /// Seals `payload` for the connected device. Returns where to send the
+    /// framed datagram, or `None` when nobody is connected.
+    pub fn seal_for_active(&mut self, payload: &[u8]) -> Option<(SocketAddr, Vec<u8>)> {
+        let active = self.active.as_mut()?;
+        let sealed = active.session.seal(payload).ok()?;
+        Some((active.addr, wire::frame(DATA, &sealed)))
+    }
+
     /// Call periodically. Ends the connection once the timeout has passed.
     pub fn poll_timeout(&mut self, now: Instant) -> Vec<Event> {
         let expired = self
@@ -637,5 +645,58 @@ mod tests {
         let (_, init) = start(&phone_id, &host, b"");
         let handled = listener.handle_datagram(addr(1), &init, Instant::now());
         assert_eq!(handled.events, vec![Event::Rejected(phone_id.public())]);
+    }
+
+    fn open_datagram(phone: &mut Phone, datagram: &[u8]) -> Vec<u8> {
+        assert_eq!(datagram[0], DATA);
+        phone.session.open(&datagram[1..]).unwrap()
+    }
+
+    #[test]
+    fn seals_payloads_for_the_connected_phone() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let mut phone = connect(&mut listener, &phone_id, &host, Instant::now());
+
+        let (to, datagram) = listener.seal_for_active(b"rumble").unwrap();
+        assert_eq!(to, addr(1000));
+        assert_eq!(open_datagram(&mut phone, &datagram), b"rumble");
+        let (_, datagram) = listener.seal_for_active(b"again").unwrap();
+        assert_eq!(open_datagram(&mut phone, &datagram), b"again");
+    }
+
+    #[test]
+    fn seals_nothing_when_nobody_is_connected() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        assert_eq!(listener.seal_for_active(b"x"), None);
+
+        let (pending, init) = start(&phone_id, &host, b"");
+        let reply = listener
+            .handle_datagram(addr(1000), &init, Instant::now())
+            .reply
+            .unwrap();
+        finish(pending, &reply);
+        assert_eq!(
+            listener.seal_for_active(b"x"),
+            None,
+            "a handshake alone is not a connection"
+        );
+    }
+
+    #[test]
+    fn seals_nothing_after_unpair_or_timeout() {
+        let phone_id = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&phone_id]);
+        let now = Instant::now();
+        connect(&mut listener, &phone_id, &host, now);
+        listener.unpair(&phone_id.public());
+        assert_eq!(listener.seal_for_active(b"x"), None);
+
+        let other = Identity::generate().unwrap();
+        let (mut listener, host) = host_pairing(&[&other]);
+        connect(&mut listener, &other, &host, now);
+        listener.poll_timeout(now + TIMEOUT + Duration::from_millis(1));
+        assert_eq!(listener.seal_for_active(b"x"), None);
     }
 }
