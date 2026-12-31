@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Confey palette -->
+    <color name="confey_orange">#E2572B</color>
+    <color name="confey_graphite">#121419</color>
+    <color name="confey_elevated">#1C1F26</color>
+    <color name="confey_ivory">#F3EFE9</color>
+    <color name="confey_warm_gray">#C9C3BA</color>
+    <color name="confey_gray">#A8A29A</color>
+    <!-- Neutrals Material needs between graphite and gray, for tracks, fills and dividers -->
+    <color name="confey_raised">#2A2E37</color>
+    <color name="confey_divider">#3A3F4A</color>
+    <!-- The palette has no error colour, so these are Material's dark error reds -->
+    <color name="confey_error">#FFB4AB</color>
+    <color name="confey_error_container">#93000A</color>
+</resources>

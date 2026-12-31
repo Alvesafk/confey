@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The Confey look. Material's palette cannot be overridden, so every accented control is our own.
+
+import "../../../assets/brand/fonts/Inter-Regular.ttf";
+import "../../../assets/brand/fonts/Inter-Medium.ttf";
+import "../../../assets/brand/fonts/Nunito-Bold.ttf";
+import "../../../assets/brand/fonts/Nunito-ExtraBold.ttf";
+
+export global Theme {
+    out property <color> background: #121419;
+    out property <color> surface: #1C1F26;
+    out property <color> accent: #E2572B;
+    out property <color> text: #F3EFE9;
+    out property <color> text-secondary: #C9C3BA;
+    out property <color> caption: #A8A29A;
+    out property <color> outline: self.text.with-alpha(0.16);
+    out property <color> hover: self.text.with-alpha(0.08);
+    out property <color> pressed: self.text.with-alpha(0.16);
+    // Windows users expect a red close button, whatever the app's colours.
+    out property <color> close-hover: #C42B1C;
+    // Scanners need dark modules on white.
+    out property <color> qr-paper: white;
+
+    out property <string> title-font: "Nunito";
+    out property <string> body-font: "Inter";
+
+    out property <length> control-height: 32px;
+    // Controls sit this far inside a card, so card-radius = inset + control radius.
+    out property <length> inset: 16px;
+    out property <length> card-radius: 32px;
+}
+
+export component BrandButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.activate(); }
+
+    forward-focus: focus;
+    horizontal-stretch: 0;
+    height: Theme.control-height;
+    border-radius: self.height / 2;
+    border-width: focus.has-focus ? 2px : root.primary ? 0px : 1px;
+    border-color: focus.has-focus ? Theme.text : Theme.outline;
+    background: root.primary
+        ? (area.pressed ? Theme.accent.darker(15%) : area.has-hover ? Theme.accent.brighter(8%) : Theme.accent)
+        : (area.pressed ? Theme.pressed : area.has-hover ? Theme.hover : transparent);
+    opacity: root.enabled ? 1 : 0.4;
+
+    function activate() {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.inset;
+        padding-right: Theme.inset;
+
+        Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 500;
+            color: root.primary ? Theme.background : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BrandSwitch inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+    callback toggled();
+
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggle(); }
+
+    forward-focus: focus;
+    width: 44px;
+    height: 24px;
+    border-radius: self.height / 2;
+    background: root.checked ? Theme.accent : Theme.background;
+    border-width: focus.has-focus ? 2px : root.checked ? 0px : 1px;
+    border-color: focus.has-focus ? Theme.text : Theme.caption;
+
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        x: root.checked ? root.width - self.width - 4px : 4px;
+        y: (root.height - self.height) / 2;
+        border-radius: 8px;
+        background: root.checked ? Theme.background : Theme.caption;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        clicked => { root.toggle(); }
+    }
+}
+
+export component BrandTextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback accepted(string);
+
+    accessible-role: text-input;
+    accessible-value <=> input.text;
+    accessible-placeholder-text: root.placeholder;
+
+    forward-focus: input;
+    horizontal-stretch: 1;
+    min-width: 80px;
+    height: Theme.control-height;
+    border-radius: self.height / 2;
+    background: Theme.background;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.outline;
+
+    Rectangle {
+        x: 12px;
+        width: root.width - 24px;
+        clip: true;
+
+        Text {
+            width: 100%;
+            height: 100%;
+            text: input.text == "" && input.preedit-text == "" ? root.placeholder : "";
+            color: Theme.caption;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        ContextMenuArea {
+            Menu {
+                MenuItem {
+                    title: "Cut";
+                    activated => { input.cut(); }
+                }
+                MenuItem {
+                    title: "Copy";
+                    activated => { input.copy(); }
+                }
+                MenuItem {
+                    title: "Paste";
+                    activated => { input.paste(); }
+                }
+                MenuItem {
+                    title: "Select All";
+                    activated => { input.select-all(); }
+                }
+            }
+
+            input := TextInput {
+                property <length> scroll;
+
+                x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+                width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                height: 100%;
+                vertical-alignment: center;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.background;
+                accessible-role: none;
+
+                cursor-position-changed(position) => {
+                    if (position.x + self.scroll < 0px) {
+                        self.scroll = -position.x;
+                    } else if (position.x + self.scroll > parent.width - self.text-cursor-width) {
+                        self.scroll = parent.width - position.x - self.text-cursor-width;
+                    }
+                }
+
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
+export component BrandScrollView inherits Rectangle {
+    flickable := Flickable {
+        width: 100%;
+        height: 100%;
+        mouse-drag-pan-enabled: false;
+
+        @children
+    }
+
+    property <length> overflow: max(0px, flickable.content-height - flickable.height);
+
+    if root.overflow > 0px: Rectangle {
+        property <length> pressed-at;
+
+        width: 6px;
+        x: root.width - self.width - 3px;
+        height: max(32px, root.height * root.height / flickable.content-height);
+        y: -flickable.content-y / root.overflow * (root.height - self.height);
+        border-radius: 3px;
+        background: thumb.has-hover || thumb.pressed ? Theme.caption : Theme.outline;
+
+        thumb := TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    parent.pressed-at = self.mouse-y;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    flickable.content-y = -clamp(
+                        -flickable.content-y + (self.mouse-y - parent.pressed-at) * root.overflow / (root.height - parent.height),
+                        0px,
+                        root.overflow);
+                }
+            }
+        }
+    }
+}

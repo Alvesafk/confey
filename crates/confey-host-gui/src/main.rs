@@ -24,6 +24,10 @@ fn started_minimized() -> bool {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(feature = "skia")]
+    slint::BackendSelector::new()
+        .renderer_name("skia".into())
+        .select()?;
     let _guard = match single_instance::claim(single_instance::default_addr(), request_show) {
         Claim::AlreadyRunning => return Ok(()),
         Claim::First(guard) => Some(guard),

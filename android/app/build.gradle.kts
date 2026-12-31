@@ -50,6 +50,8 @@ android {
         compose = true
     }
 
+    // The host window embeds the same font files, so they live with the other brand assets.
+    sourceSets["main"].assets.directories.add(repoRoot.resolve("assets/brand/fonts").path)
     sourceSets["main"].jniLibs.directories.add(rustJniLibs.get().asFile.path)
     sourceSets["main"].kotlin.directories.add(generatedBindings.get().asFile.path)
 }

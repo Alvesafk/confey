@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from confey-icon-mono-light.svg of the Confey logo files. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="128" android:pivotY="128" android:translateX="-74" android:translateY="-74" android:scaleX="0.2306" android:scaleY="0.2306">
+        <path
+            android:fillColor="#F3EFE9"
+            android:fillType="evenOdd"
+            android:pathData="M46 64H210A30 30 0 0 1 240 94V162A30 30 0 0 1 210 192H46A30 30 0 0 1 16 162V94A30 30 0 0 1 46 64ZM46 80H210A14 14 0 0 1 224 94V162A14 14 0 0 1 210 176H46A14 14 0 0 1 32 162V94A14 14 0 0 1 46 80ZM20 128A4 4 0 1 0 28 128A4 4 0 1 0 20 128Z" />
+        <path
+            android:fillColor="#F3EFE9"
+            android:pathData="M84 104H92A4 4 0 0 1 96 108V148A4 4 0 0 1 92 152H84A4 4 0 0 1 80 148V108A4 4 0 0 1 84 104ZM68 120H108A4 4 0 0 1 112 124V132A4 4 0 0 1 108 136H68A4 4 0 0 1 64 132V124A4 4 0 0 1 68 120ZM161 108A9 9 0 1 0 179 108A9 9 0 1 0 161 108ZM181 128A9 9 0 1 0 199 128A9 9 0 1 0 181 128ZM161 148A9 9 0 1 0 179 148A9 9 0 1 0 161 148ZM141 128A9 9 0 1 0 159 128A9 9 0 1 0 141 128Z" />
+    </group>
+</vector>

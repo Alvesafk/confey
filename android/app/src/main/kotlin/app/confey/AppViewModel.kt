@@ -113,7 +113,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun pairWith(invite: String) {
         if (!_ui.value.screen.acceptsInvite) return
         if (!invite.startsWith(INVITE_PREFIX)) {
-            _ui.update { it.copy(screen = Screen.Home, message = "That is not a confey pairing code.") }
+            _ui.update { it.copy(screen = Screen.Home, message = "That is not a Confey pairing code.") }
             return
         }
         launchBusy {
