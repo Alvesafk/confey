@@ -27,6 +27,13 @@ pub enum Command {
     CancelPairing,
     /// Forgets the device and cuts its connection if it has one.
     Unpair(PublicKey),
+    /// Sends a payload to the connected device. Dropped when nobody is connected.
+    ///
+    /// The loop drains commands before it blocks in `recv`, so a command sent
+    /// from inside the event callback goes out on the next iteration with no
+    /// wait. One sent from another thread waits for the loop to wake, up to one
+    /// 20 ms tick.
+    Send(Vec<u8>),
 }
 
 pub struct Server {
@@ -55,7 +62,7 @@ impl Server {
         let mut buf = [0; MAX_DATAGRAM];
         while !stop.load(Ordering::Relaxed) {
             while let Ok(command) = commands.try_recv() {
-                self.apply(command).into_iter().for_each(&mut on_event);
+                self.apply(command)?.into_iter().for_each(&mut on_event);
             }
             match self.socket.recv_from(&mut buf) {
                 Ok((len, from)) => {
@@ -78,8 +85,8 @@ impl Server {
         Ok(())
     }
 
-    fn apply(&mut self, command: Command) -> Vec<Event> {
-        match command {
+    fn apply(&mut self, command: Command) -> Result<Vec<Event>, Error> {
+        Ok(match command {
             Command::StartPairing { token, ttl } => {
                 self.listener.start_pairing(token, Instant::now(), ttl);
                 Vec::new()
@@ -89,6 +96,12 @@ impl Server {
                 Vec::new()
             }
             Command::Unpair(key) => self.listener.unpair(&key),
-        }
+            Command::Send(payload) => {
+                if let Some((to, datagram)) = self.listener.seal_for_active(&payload) {
+                    self.socket.send_to(&datagram, to)?;
+                }
+                Vec::new()
+            }
+        })
     }
 }
