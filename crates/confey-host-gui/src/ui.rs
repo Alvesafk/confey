@@ -57,6 +57,7 @@ impl Screen {
                 .map(|device| DeviceRow {
                     name: display_name(device).into(),
                     nickname: device.name.clone().unwrap_or_default().into(),
+                    connected: view.connected.as_ref() == Some(&device.key),
                 })
                 .collect(),
         );
@@ -113,8 +114,15 @@ fn status_text(status: &Status) -> (StatusKind, String, String) {
 }
 
 fn set_if_changed<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
-    if model.iter().ne(rows.iter().cloned()) {
+    if model.row_count() != rows.len() {
         model.set_vec(rows);
+        return;
+    }
+    // Updating in place keeps each row's own state, such as a half-typed nickname.
+    for (index, row) in rows.into_iter().enumerate() {
+        if model.row_data(index).as_ref() != Some(&row) {
+            model.set_row_data(index, row);
+        }
     }
 }
 

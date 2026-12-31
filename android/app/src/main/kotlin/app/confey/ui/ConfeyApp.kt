@@ -2,9 +2,7 @@
 
 package app.confey.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,7 +12,7 @@ import app.confey.Screen
 @Composable
 fun ConfeyApp(model: AppViewModel) {
     val state by model.ui.collectAsState()
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    ConfeyTheme {
         Surface {
             when (val screen = state.screen) {
                 Screen.Home -> HomeScreen(

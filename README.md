@@ -1,4 +1,9 @@
-# confey
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/confey-logo-horizontal-on-dark.svg">
+    <img src="assets/brand/confey-logo-horizontal-on-light.svg" alt="Confey" width="360">
+  </picture>
+</h1>
 
 Turn your Android phone into a virtual Xbox 360 gamepad for your Windows PC, over the local network.
 
@@ -48,12 +53,13 @@ If Wi-Fi drops or the host app restarts mid-game, the phone shows **Reconnecting
 
 ### Window
 
-`confey-host-gui` is the host with a window, built with Slint using its Material style. Start it, press **Pair new phone**, and scan the QR code with the confey app. The window shows the host status, the connected phone and the paired phones, where you can give each one a nickname or unpair it.
+`confey-host-gui` is the host with a window, built with Slint. Start it, press **Pair new phone**, and scan the QR code with the Confey app. The window shows the host status, the connected phone and the paired phones, where you can give each one a nickname or unpair it.
 
 - Closing the window hides it in the system tray. Quit from the tray menu, which also removes the virtual gamepad.
 - If the ViGEmBus driver is missing, the window explains how to install it and offers a Retry button.
-- On first run Windows Defender Firewall asks whether to allow confey on private networks. Allow it, or phones cannot reach the PC.
+- On first run Windows Defender Firewall asks whether to allow Confey on private networks. Allow it, or phones cannot reach the PC.
 - Build it for Windows with `cargo build -p confey-host-gui --release`. It is left out of the default workspace members so that `cargo` on Linux still works without Slint's system libraries. Cross-compiling from Linux or WSL works with `--target x86_64-pc-windows-gnu`.
+- Releases are built with `--features skia`, which draws much sharper text. It needs the MSVC toolchain, so leave it off when cross-compiling with mingw.
 
 ### Command line
 
@@ -104,5 +110,7 @@ Jitter reorders datagrams, and the host and phone both drop a datagram older tha
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The bundled Inter and Nunito fonts are under the SIL Open Font License 1.1. See [OFL-Inter.txt](assets/brand/fonts/OFL-Inter.txt) and [OFL-Nunito.txt](assets/brand/fonts/OFL-Nunito.txt).
 
 The `confey-host-gui` binary links Slint under its GPL-3.0-only option, so that binary is distributed under GPLv3.

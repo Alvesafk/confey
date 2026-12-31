@@ -221,8 +221,8 @@ impl App {
 }
 
 fn open_store() -> Result<Arc<Store>, String> {
-    let dir = Store::default_dir().ok_or("Could not find a folder to keep confey's data.")?;
+    let dir = Store::default_dir().ok_or("Could not find a folder to keep Confey's data.")?;
     Store::open(dir)
         .map(Arc::new)
-        .map_err(|err| format!("Could not open confey's data folder: {err}"))
+        .map_err(|err| format!("Could not open Confey's data folder: {err}"))
 }
