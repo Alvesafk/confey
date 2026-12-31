@@ -9,6 +9,7 @@ Turn your Android phone into a virtual Xbox 360 gamepad for your Windows PC, ove
 1. The host (`confey-host-gui` window, or the `confey-host` command line) runs on the PC and exposes a virtual Xbox 360 controller.
 2. The Android app discovers the PC on the same network and pairs with it.
 3. Touches on the on-screen layout are sent to the PC as full gamepad state, encrypted.
+4. The host answers with short encrypted acks, so the phone notices when the PC stops answering.
 
 ## Scope (v1)
 
@@ -40,6 +41,8 @@ cd android && ./gradlew :app:assembleDebug
 ```
 
 Gradle builds the Rust core for every ABI and generates the Kotlin bindings itself. The APK ends up in `android/app/build/outputs/apk/debug/`. Install it with `adb install -r`.
+
+If Wi-Fi drops or the host app restarts mid-game, the phone shows **Reconnecting…** over the pad and reconnects on its own for up to 30 seconds. Held buttons are sent again as soon as the PC is back. If the PC got a new address, the phone finds it again over mDNS. Quick detection needs a host from this release. An older host still works, but the phone notices that it is gone only when sending fails on the phone itself.
 
 ## Running the host (Windows)
 
