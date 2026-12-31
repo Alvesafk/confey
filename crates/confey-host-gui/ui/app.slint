@@ -1,4 +1,4 @@
-import { Button, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, Palette, ScrollView, Switch } from "std-widgets.slint";
 
 export enum StatusKind {
     starting,
@@ -199,12 +199,14 @@ export component MainWindow inherits Window {
     in property <string> countdown;
     in property <[DeviceRow]> devices;
     in property <[string]> log;
+    in-out property <bool> autostart: false;
 
     callback retry();
     callback pair();
     callback cancel-pairing();
     callback rename(int, string);
     callback unpair(int);
+    callback autostart-toggled(bool);
     callback close-window();
 
     Rectangle {
@@ -319,6 +321,26 @@ export component MainWindow inherits Window {
                             nickname: device.nickname;
                             rename(text) => { root.rename(index, text); }
                             unpair => { root.unpair(index); }
+                        }
+                    }
+
+                    Card {
+                        title: "Settings";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Body {
+                                text: "Start with Windows";
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            Switch {
+                                accessible-label: "Start with Windows";
+                                checked <=> root.autostart;
+                                toggled => { root.autostart-toggled(self.checked); }
+                            }
                         }
                     }
 

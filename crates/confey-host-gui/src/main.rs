@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod autostart;
 mod single_instance;
 mod state;
 mod ui;
@@ -37,6 +38,7 @@ fn main() -> Result<(), slint::PlatformError> {
     window.on_cancel_pairing(|| with_app(App::cancel_pairing));
     window.on_rename(|index, text| with_app(|app| app.rename(index as usize, text.as_str())));
     window.on_unpair(|index| with_app(|app| app.unpair(index as usize)));
+    window.on_autostart_toggled(|enabled| with_app(|app| app.set_autostart(enabled)));
     window
         .window()
         .on_close_requested(|| CloseRequestResponse::HideWindow);
@@ -62,6 +64,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     app::install(screen);
     with_app(App::start);
+    with_app(App::load_autostart);
     let result = slint::run_event_loop_until_quit();
     drop(timer);
     app::uninstall();

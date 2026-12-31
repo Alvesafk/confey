@@ -49,6 +49,7 @@ pub enum Input {
     Tick(Instant),
     DevicesLoaded(Vec<Device>),
     StartFailed(StartFailure),
+    AutostartChanged(bool),
 }
 
 pub struct HostView {
@@ -56,6 +57,7 @@ pub struct HostView {
     pub connected: Option<PublicKey>,
     pub devices: Vec<Device>,
     pub offer: Option<PairingOffer>,
+    pub autostart: bool,
     /// Newest line first.
     pub log: VecDeque<String>,
     now: Instant,
@@ -75,6 +77,7 @@ impl HostView {
             connected: None,
             devices: Vec::new(),
             offer: None,
+            autostart: false,
             log: VecDeque::new(),
             now,
         }
@@ -92,6 +95,7 @@ impl HostView {
             Input::PairingCancelled => self.offer = None,
             Input::Tick(now) => self.now = now,
             Input::DevicesLoaded(devices) => self.devices = devices,
+            Input::AutostartChanged(enabled) => self.autostart = enabled,
             Input::StartFailed(failure) => {
                 self.status = match failure {
                     StartFailure::DriverMissing(message) => Status::DriverMissing { message },
@@ -378,6 +382,26 @@ mod tests {
         assert_eq!(view.log.len(), LOG_CAP);
         assert_eq!(view.log[0], format!("line {}", LOG_CAP + 9));
         assert_eq!(view.log[LOG_CAP - 1], "line 10");
+    }
+
+    #[test]
+    fn autostart_starts_off_and_follows_the_registry() {
+        let (mut view, _) = view();
+        assert!(!view.autostart);
+        view.apply(Input::AutostartChanged(true));
+        assert!(view.autostart);
+        view.apply(Input::AutostartChanged(false));
+        assert!(!view.autostart);
+    }
+
+    #[test]
+    fn autostart_survives_a_host_restart() {
+        let (mut view, _) = view();
+        view.apply(Input::AutostartChanged(true));
+        view.apply(Input::StartFailed(StartFailure::Other("x".into())));
+        view.apply(Input::Starting);
+        view.apply(Input::Host(HostEvent::Failed("gone".into())));
+        assert!(view.autostart);
     }
 
     #[test]
