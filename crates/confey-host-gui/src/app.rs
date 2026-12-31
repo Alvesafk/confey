@@ -39,6 +39,11 @@ pub fn on_ui(f: impl FnOnce(&App) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || with_app(f));
 }
 
+/// Brings the window back from the tray or from behind other windows, from any thread.
+pub fn request_show() {
+    on_ui(App::show_window);
+}
+
 pub fn install(screen: Screen) {
     let app = Rc::new(App {
         screen,

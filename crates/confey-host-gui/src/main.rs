@@ -3,17 +3,24 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod single_instance;
 mod state;
 mod ui;
 
 use std::time::Duration;
 
-use app::{App, with_app};
+use app::{App, request_show, with_app};
+use single_instance::Claim;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    let _guard = match single_instance::claim(single_instance::default_addr(), request_show) {
+        Claim::AlreadyRunning => return Ok(()),
+        Claim::First(guard) => Some(guard),
+        Claim::Unguarded => None,
+    };
     let screen = ui::Screen::new()?;
     let tray = Tray::new()?;
     let window = &screen.window;
