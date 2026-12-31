@@ -2,6 +2,8 @@
 
 package app.confey
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -25,5 +27,13 @@ class PlayingTest {
     fun `a lost link ends the game`() {
         assertNull(playing.after(LinkState.LOST))
         assertNull(playing.copy(reconnecting = true).after(LinkState.LOST))
+    }
+
+    @Test
+    fun aPairingLinkIsIgnoredOnlyWhilePlaying() {
+        assertTrue(Screen.Home.acceptsInvite)
+        assertTrue(Screen.Scan.acceptsInvite)
+        assertFalse(Screen.Playing("PC").acceptsInvite)
+        assertFalse(Screen.Playing("PC", reconnecting = true).acceptsInvite)
     }
 }
