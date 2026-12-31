@@ -18,4 +18,5 @@ qrcode = { version = "0.14", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [build-dependencies]
+embed-resource = "3"
 slint-build = "1.19"
